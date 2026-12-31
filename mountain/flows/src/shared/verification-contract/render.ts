@@ -23,12 +23,20 @@ const COMMAND_NOTES = [
   "- realSurface is the declared real-surface command; it may be a self-contained build rather than a full smoke exercise, so run any additional surface checks the project guidance names.",
 ].join("\n");
 
+const READONLY_NOTE =
+  "Read-only context: this review/retro does not run or gate on these verification commands. This project verification contract is provided for observation and gap reporting only.";
+
 /**
- * Renders the `## Project verification contract` prompt block. Always returns
- * the section (including the source line, role guidance and command notes),
- * even when no commands are available.
+ * Renders the `## Project verification contract` prompt block. Working mode
+ * includes role guidance and command notes; read-only mode omits implementer
+ * and validator imperative role guidance and states that review/retro does not
+ * run or gate on the listed commands. Always returns the section even when no
+ * commands are available.
  */
-export function verificationContractSection(contract: ResolvedVerificationContract): string {
+export function verificationContractSection(
+  contract: ResolvedVerificationContract,
+  mode: "working" | "readonly" = "working",
+): string {
   const sections: string[] = [
     "## Project verification contract",
     `Source: ${contract.source} (${SOURCE_DETAIL[contract.source]})`,
@@ -52,7 +60,11 @@ export function verificationContractSection(contract: ResolvedVerificationContra
     sections.push(`Guidance:\n${guidance}`);
   }
 
-  sections.push(ROLE_GUIDANCE);
-  sections.push(COMMAND_NOTES);
+  if (mode === "working") {
+    sections.push(ROLE_GUIDANCE);
+    sections.push(COMMAND_NOTES);
+  } else {
+    sections.push(READONLY_NOTE);
+  }
   return sections.join("\n\n");
 }

@@ -10,12 +10,8 @@ import {
   MAX_AGENT_CELL_CHECKS,
   MAX_AGENT_CELL_FINDINGS,
 } from "../../shared/agent-cell/agent-cell.js";
-import type { OptionalContextAvailability } from "../../shared/project-context/project-context.js";
-import type {
-  PersistedSurfaceResolution,
-  PersistedVerificationResolution,
-  ValidationExecutionResult,
-} from "../../validation/validation.js";
+import type { PersistedProjectContractState } from "../../shared/project-context/project-context.js";
+import type { ValidationExecutionResult } from "../../validation/validation.js";
 
 export const IMPLEMENTATION_LOOP_TIERS = ["focused", "gate", "preflight"] as const;
 export type ImplementationLoopTier = (typeof IMPLEMENTATION_LOOP_TIERS)[number];
@@ -227,14 +223,9 @@ export const implementationLoopImplementResultShape = jsonSchema<ImplementationL
 export interface ImplementationLoopPrepared extends Record<string, unknown> {
   readonly input: NormalizedImplementationLoopInput;
   readonly projectDirectory: string;
-  readonly architectureAvailability: OptionalContextAvailability;
-  readonly architectureSection?: string;
-  readonly verificationAvailability: OptionalContextAvailability;
-  readonly verificationSection: string;
-  readonly surfaceAvailability: "present" | "absent" | "degraded";
-  readonly surfaceSection: string;
-  readonly verification: PersistedVerificationResolution;
-  readonly surface: PersistedSurfaceResolution;
+  readonly contracts: PersistedProjectContractState;
+  readonly readiness: "ready" | "blocked";
+  readonly blockers: readonly AgentCellFinding[];
 }
 
 export interface PlanPromptInput extends Record<string, unknown> {
@@ -293,4 +284,5 @@ export interface LoopDoneInput extends Record<string, unknown> {
   readonly validationRound: number;
   readonly fixAttemptsUsed: number;
   readonly reason?: string;
+  readonly blockers?: readonly AgentCellFinding[];
 }

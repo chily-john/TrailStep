@@ -291,13 +291,27 @@ describe("retro output schemas reuse the shared coverage shape", () => {
 });
 
 describe("persisted prepared retro validation", () => {
+  const contracts = {
+    schemaVersion: 1 as const,
+    consumer: "retro" as const,
+    snapshot: {
+      schemaVersion: 1 as const,
+      consumer: "retro" as const,
+      architecture: { mode: "optional" as const, context: { availability: "absent" as const } },
+      verification: {
+        ok: true as const,
+        contract: { schemaVersion: 1 as const, source: "none" as const, commands: {} },
+      },
+      surface: { ok: true as const, present: false as const },
+    },
+    sections: {
+      verification: "## Project verification contract\n\nSource: file",
+      surface: "## Project surface contract\n\nSource: none",
+    },
+  };
   const prepared = {
     input: { limit: 20 },
-    optionalContext: {
-      architectureAvailability: "absent",
-      verificationAvailability: "present",
-      verificationSection: "## Project verification contract\n\nSource: file",
-    },
+    contracts,
     evidence: {
       digest: "## Recent run evidence\n\nCoverage: complete",
       coverage: { entries: 0, truncated: false, coverage: "complete" },
@@ -321,18 +335,9 @@ describe("persisted prepared retro validation", () => {
       { ...prepared, input: { limit: 10, focus: "x".repeat(RETRO_LIMITS.maxFocusLength + 1) } },
       { ...prepared, input: { limit: 10, scope: 42 } },
       { ...prepared, input: { limit: 10, extra: true } },
-      {
-        ...prepared,
-        optionalContext: { ...prepared.optionalContext, architectureAvailability: "sometimes" },
-      },
-      { ...prepared, optionalContext: { ...prepared.optionalContext, architectureSection: 42 } },
-      {
-        ...prepared,
-        optionalContext: { ...prepared.optionalContext, verificationAvailability: "sometimes" },
-      },
-      { ...prepared, optionalContext: { ...prepared.optionalContext, verificationSection: 42 } },
-      { ...prepared, optionalContext: { ...prepared.optionalContext, extra: true } },
-      { ...prepared, optionalContext: [] },
+      { ...prepared, contracts: { ...contracts, extra: true } },
+      { ...prepared, contracts: { ...contracts, consumer: "projectReview" } },
+      { ...prepared, contracts: { ...contracts, sections: { verification: 42 } } },
       { ...prepared, evidence: { ...prepared.evidence, digest: 42 } },
       { ...prepared, evidence: { ...prepared.evidence, digest: "" } },
       {
@@ -369,11 +374,22 @@ describe("persisted prepared retro validation", () => {
         focus: "focus",
         scope: "scope",
       },
-      optionalContext: {
-        architectureAvailability: "degraded",
-        architectureSection: "## Project architecture context\n\nDocs",
-        verificationAvailability: "present",
-        verificationSection: "## Project verification contract\n\nSource: file",
+      contracts: {
+        ...contracts,
+        snapshot: {
+          ...contracts.snapshot,
+          architecture: {
+            mode: "optional" as const,
+            context: {
+              availability: "degraded" as const,
+              section: "## Project architecture context\n\nDocs",
+            },
+          },
+        },
+        sections: {
+          ...contracts.sections,
+          architecture: "## Project architecture context\n\nDocs",
+        },
       },
       evidence: {
         digest: "## Recent run evidence\n\nCoverage: partial",

@@ -11,13 +11,54 @@ import {
   normalizeImplementResult,
   normalizeReviewResult,
   normalizeValidationFindings,
+  validatePersistedImplementationLoopPrepared,
 } from "./normalize.js";
 import {
+  IMPLEMENTATION_LOOP_FAILURE_CODES,
   IMPLEMENTATION_LOOP_LIMITS,
   IMPLEMENTATION_LOOP_STATE_KEYS,
+  type ImplementationLoopPrepared,
   type ImplementationLoopReviewResult,
   type LoopDoneInput,
 } from "./schema.js";
+
+export type PreparedRead =
+  | { readonly ok: true; readonly prepared: ImplementationLoopPrepared }
+  | {
+      readonly ok: false;
+      readonly failure: {
+        readonly code: string;
+        readonly message: string;
+        readonly details?: Readonly<Record<string, unknown>>;
+      };
+    };
+
+export async function readPrepared(): Promise<PreparedRead> {
+  const persisted = await globalState.get<unknown>(IMPLEMENTATION_LOOP_STATE_KEYS.prepared);
+  if (persisted === undefined) {
+    return {
+      ok: false,
+      failure: {
+        code: IMPLEMENTATION_LOOP_FAILURE_CODES.stateMissing,
+        message:
+          "Step prepare-loop is replaying a completed run, but its persisted prepared context is missing. Start a fresh run so prepare-loop can rebuild the context.",
+        details: { stepId: "prepare-loop", missingKey: IMPLEMENTATION_LOOP_STATE_KEYS.prepared },
+      },
+    };
+  }
+  const validated = validatePersistedImplementationLoopPrepared(persisted);
+  if (!validated.ok || validated.value === undefined) {
+    return {
+      ok: false,
+      failure: {
+        code: IMPLEMENTATION_LOOP_FAILURE_CODES.stateInvalid,
+        message: `Step prepare-loop has a corrupt persisted prepared context (${validated.reason ?? "invalid"}). Start a fresh run so prepare-loop can rebuild the context.`,
+        details: { stepId: "prepare-loop", reason: validated.reason },
+      },
+    };
+  }
+  return { ok: true, prepared: validated.value };
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -84,7 +125,7 @@ export async function aggregateChangedFiles(
 export async function aggregateFindings(
   input: LoopDoneInput,
 ): Promise<readonly AgentCellFinding[]> {
-  const collected: AgentCellFinding[] = [];
+  const collected: AgentCellFinding[] = [...(input.blockers ?? [])];
   for (let attempt = 1; attempt <= input.planAttempt; attempt += 1) {
     const planReview = normalizeReviewResult(
       await globalState.get<unknown>(IMPLEMENTATION_LOOP_STATE_KEYS.planReview(attempt)),

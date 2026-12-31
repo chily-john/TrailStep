@@ -3,7 +3,7 @@ import type {
   AgentCellCheck,
   AgentCellFinding,
 } from "../../shared/agent-cell/agent-cell.js";
-import type { SurfaceContractDocument } from "../surface-contract/surface-contract.js";
+import type { SurfaceContractDocument } from "../../shared/project-context/surface-contract/surface-contract.js";
 import type { SurfaceValidationLimits } from "./limits.js";
 
 export type SurfacePhase = "launch" | "readiness" | "drive" | "simulation";

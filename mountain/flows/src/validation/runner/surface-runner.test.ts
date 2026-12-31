@@ -5,7 +5,7 @@ import { tmpProject } from "@trailstep/trailtest";
 
 import { describe, expect, it } from "vitest";
 
-import type { SurfaceContractDocument } from "../surface-contract/surface-contract.js";
+import type { SurfaceContractDocument } from "../../shared/project-context/surface-contract/surface-contract.js";
 import {
   type ResolvedSurfaceValidationLimits,
   type RunSurfacePlanOptions,

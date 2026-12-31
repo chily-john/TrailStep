@@ -54,6 +54,46 @@ async function writeContract(
   });
 }
 
+function validationContractsState(
+  commands: Record<string, string>,
+  surface:
+    | { readonly ok: true; readonly present: false }
+    | {
+        readonly ok: true;
+        readonly present: true;
+        readonly contract: {
+          readonly schemaVersion: 1;
+          readonly surfaces: Readonly<
+            Record<string, { readonly kind: "cli"; readonly cwd: string }>
+          >;
+        };
+      } = { ok: true, present: false },
+) {
+  return {
+    schemaVersion: 1 as const,
+    consumer: "validation" as const,
+    snapshot: {
+      schemaVersion: 1 as const,
+      consumer: "validation" as const,
+      architecture: { mode: "skipped" as const },
+      verification: {
+        ok: true as const,
+        contract: {
+          schemaVersion: 1 as const,
+          source: "file" as const,
+          commands,
+        },
+      },
+      surface,
+    },
+    sections: {
+      verification:
+        "## Project verification contract\n\nSource: file (.mountain/verification.json)",
+      surface: "## Project surface contract\n\nSource: none",
+    },
+  };
+}
+
 async function runValidation(
   cwd: string,
   input: {
@@ -545,15 +585,7 @@ describe("validation workflow", () => {
     if (!input.ok) return;
     const plan = await buildValidationPlan({
       input,
-      verification: {
-        ok: true,
-        contract: {
-          schemaVersion: 1,
-          source: "file",
-          commands: { focusedTests: 'node -e "process.exit(0)"' },
-        },
-      },
-      surface: { ok: true, present: false },
+      contracts: validationContractsState({ focusedTests: 'node -e "process.exit(0)"' }),
       tmpDir,
       fallbackCwd: tmpDir,
     });
@@ -613,16 +645,19 @@ describe("validation workflow", () => {
     expect(result.output.findings[0]?.summary).toContain('drive "boom" failed');
   });
 
-  it("replays corrupt persisted surface state as a typed blocking failure without re-reading .mountain", async () => {
+  it("replays corrupt persisted projects-contracts state as a typed blocking failure without re-reading .mountain", async () => {
     const cwd = tmpProject("trailstep-validation-replay-corrupt-");
     await writeContract(cwd);
     const failed = await failValidationRunAtCompletedStep({
       cwd,
       input: { tier: "focused" },
-      completedStepId: "load-surface-contract",
+      completedStepId: "load-project-contracts",
       runName: "validation-replay-corrupt-run",
     });
-    failed.state["validation.surface"] = {
+    const persisted = failed.state["validation.contracts"] as {
+      snapshot: Record<string, unknown>;
+    };
+    persisted.snapshot.surface = {
       ok: true,
       present: true,
       contract: { schemaVersion: 1, surfaces: {} },
@@ -641,21 +676,22 @@ describe("validation workflow", () => {
     expect(resumed.output.status).toBe("blocked");
     expect(resumed.output.checks).toEqual([]);
     const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
-    expect(summaries).toContain("surface_contract_state_invalid");
+    expect(summaries).toContain("project_contracts_state_invalid");
+    expect(summaries).toContain("validation.contracts");
     expect(summaries).toContain("empty_object");
     expect(summaries).not.toContain("malformed_json");
   });
 
-  it("replays missing persisted surface state as a typed blocking failure without re-reading .mountain", async () => {
+  it("replays missing persisted projects-contracts state as a typed blocking failure without re-reading .mountain", async () => {
     const cwd = tmpProject("trailstep-validation-replay-missing-");
     await writeContract(cwd);
     const failed = await failValidationRunAtCompletedStep({
       cwd,
       input: { tier: "focused" },
-      completedStepId: "load-surface-contract",
+      completedStepId: "load-project-contracts",
       runName: "validation-replay-missing-run",
     });
-    delete failed.state["validation.surface"];
+    delete failed.state["validation.contracts"];
     await restoreFailedRunState({ cwd, runDir: failed.runDir, state: failed.state });
 
     const resumed = await runWorkflow({
@@ -670,9 +706,9 @@ describe("validation workflow", () => {
     expect(resumed.output.status).toBe("blocked");
     expect(resumed.output.checks).toEqual([]);
     const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
-    expect(summaries).toContain("surface_contract_state_missing");
-    expect(summaries).toContain("validation.surface");
-    expect(summaries).not.toContain("surface_contract_state_invalid");
+    expect(summaries).toContain("project_contracts_state_missing");
+    expect(summaries).toContain("validation.contracts");
+    expect(summaries).not.toContain("project_contracts_state_invalid");
   });
 
   it("blocks a replayed run whose persisted plan needs surface execution when the contract state is missing", async () => {
@@ -697,7 +733,7 @@ describe("validation workflow", () => {
       runName: "validation-replay-run-surface-run",
     });
     expect(failed.state["validation.plan"]).toMatchObject({ runSurface: true });
-    delete failed.state["validation.surface"];
+    delete failed.state["validation.contracts"];
     await restoreFailedRunState({ cwd, runDir: failed.runDir, state: failed.state });
 
     const resumed = await runWorkflow({
@@ -713,8 +749,8 @@ describe("validation workflow", () => {
     expect(resumed.output.checks).toEqual([]);
     expect(resumed.output.commands).toEqual([]);
     const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
-    expect(summaries).toContain("surface_contract_state_missing");
-    expect(summaries).toContain("validation.surface");
+    expect(summaries).toContain("project_contracts_state_missing");
+    expect(summaries).toContain("validation.contracts");
     expect(summaries).not.toContain("validation_surface_contract_missing");
   });
 

@@ -279,6 +279,7 @@ const implementationLoopRevisedImplemented = [
   "implement",
 ] as const;
 const implementationLoopRoutes = {
+  "contract-blocked": ["prepare-loop", "done"],
   completed: [...implementationLoopImplemented, "validate", "review", "done"],
   "plan-revision": [...implementationLoopRevisedImplemented, "validate", "review", "done"],
   "validation-fix": [
@@ -372,8 +373,7 @@ const implementationLoopRoutes = {
 
 /** `validation` is one deterministic linear route with no agent step. */
 const validationRoute = [
-  "load-verification",
-  "load-surface-contract",
+  "load-project-contracts",
   "plan-validation",
   "run-validation",
   "report-validation",

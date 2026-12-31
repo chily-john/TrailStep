@@ -232,11 +232,17 @@ describe("retro prepare-evidence deterministic preparation", () => {
       return;
     }
     const prepared = await readPrepared(result.runDir);
-    const optionalContext = prepared.optionalContext as Record<string, unknown>;
-    expect(optionalContext.architectureAvailability).toBe("absent");
-    expect(optionalContext.verificationAvailability).toBe("degraded");
-    expect(optionalContext.verificationSection).toContain("Source: degraded");
-    expect(optionalContext.verificationSection).toContain("verification_contract_invalid");
+    const contracts = prepared.contracts as {
+      snapshot: {
+        architecture: { context: { availability: string } };
+        verification: { ok: boolean };
+      };
+      sections: { verification: string; surface: string };
+    };
+    expect(contracts.snapshot.architecture.context.availability).toBe("absent");
+    expect(contracts.snapshot.verification.ok).toBe(false);
+    expect(contracts.sections.verification).toContain("Source: degraded");
+    expect(contracts.sections.verification).toContain("verification_contract_invalid");
     expect(result.output).toMatchObject({ status: "completed" });
   });
 
@@ -263,11 +269,17 @@ describe("retro prepare-evidence deterministic preparation", () => {
       return;
     }
     const prepared = await readPrepared(result.runDir);
-    const optionalContext = prepared.optionalContext as Record<string, unknown>;
-    expect(optionalContext.architectureAvailability).toBe("present");
-    expect(optionalContext.architectureSection).toContain("RETRO_CHARTER_TOKEN");
-    expect(optionalContext.verificationAvailability).toBe("present");
-    expect(optionalContext.verificationSection).toContain("- edit: `pnpm lint`");
+    const contracts = prepared.contracts as {
+      snapshot: {
+        architecture: { context: { availability: string } };
+        verification: { ok: boolean };
+      };
+      sections: { architecture: string; verification: string; surface: string };
+    };
+    expect(contracts.snapshot.architecture.context.availability).toBe("present");
+    expect(contracts.sections.architecture).toContain("RETRO_CHARTER_TOKEN");
+    expect(contracts.snapshot.verification.ok).toBe(true);
+    expect(contracts.sections.verification).toContain("- edit: `pnpm lint`");
   });
 
   it("reports an absent .mountain/flows store explicitly and a present store with bounded listing", async () => {
@@ -373,9 +385,9 @@ describe("retro completed-step replay", () => {
     const after = await readPrepared(retried.runDir);
     expect((after.evidence as { readonly digest: string }).digest).toContain("runId=fixture-run-1");
     expect(after.projectFlows).toMatchObject({ availability: "present" });
-    expect((after.optionalContext as Record<string, unknown>).verificationSection).toContain(
-      "- edit: `pnpm lint`",
-    );
+    expect(
+      (after.contracts as { sections: { verification: string } }).sections.verification,
+    ).toContain("- edit: `pnpm lint`");
     expect(JSON.stringify(after)).toBe(JSON.stringify(before));
     expect(retried.output).toMatchObject({ status: "completed" });
   });
@@ -388,12 +400,27 @@ describe("retro completed-step replay", () => {
       expect(missing.failure.details).toMatchObject({ stepId: "prepare-evidence" });
     }
 
+    const validContracts = {
+      schemaVersion: 1,
+      consumer: "retro",
+      snapshot: {
+        schemaVersion: 1,
+        consumer: "retro",
+        architecture: { mode: "optional", context: { availability: "absent" } },
+        verification: {
+          ok: true,
+          contract: { schemaVersion: 1, source: "none", commands: {} },
+        },
+        surface: { ok: true, present: false },
+      },
+      sections: {
+        verification: "## Project verification contract",
+        surface: "## Project surface contract\n\nSource: none",
+      },
+    };
     const corrupt = await readPersistedPreparedRetro(async () => ({
       input: { limit: 20 },
-      optionalContext: {
-        architectureAvailability: "absent",
-        verificationAvailability: "absent",
-      },
+      contracts: { ...validContracts, sections: { verification: 42 } },
       evidence: {
         digest: "## Recent run evidence",
         coverage: { entries: 0, truncated: false, coverage: "complete" },
@@ -408,17 +435,13 @@ describe("retro completed-step replay", () => {
       expect(corrupt.failure.code).toBe("retro_state_invalid");
       expect(corrupt.failure.details).toMatchObject({
         stepId: "prepare-evidence",
-        reason: "verificationSection is invalid",
+        reason: "contracts state is invalid",
       });
     }
 
     const valid = await readPersistedPreparedRetro(async () => ({
       input: { limit: 20 },
-      optionalContext: {
-        architectureAvailability: "absent",
-        verificationAvailability: "absent",
-        verificationSection: "## Project verification contract",
-      },
+      contracts: validContracts,
       evidence: {
         digest: "## Recent run evidence",
         coverage: { entries: 0, truncated: false, coverage: "complete" },

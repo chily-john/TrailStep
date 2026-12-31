@@ -4,25 +4,21 @@ import {
   type AgentCellCheck,
 } from "../shared/agent-cell/agent-cell.js";
 import {
+  architectureContextIncompleteFailure,
+  ORCHESTRATOR_ARCHITECTURE_REFS,
+} from "../shared/architecture-context/architecture-context.js";
+import {
   COMMAND_CHECK_LIMITS,
   runCommandCheck,
   truncateCommandOutput,
 } from "../shared/command-checks/command-checks.js";
 import {
-  loadVerificationContract,
-  type ResolvedVerificationContract,
-  validatePersistedVerificationContract,
-  verificationContractSection,
-  verificationContractStateMissingFailure,
-} from "../shared/verification-contract/verification-contract.js";
-import {
-  loadSurfaceContract,
-  type SurfaceContractDocument,
-  type SurfaceContractResolution,
-  surfaceContractSection,
-  surfaceContractStateMissingFailure,
-  validatePersistedSurfaceResolution,
-} from "../validation/surface-contract/surface-contract.js";
+  type PersistedProjectContractState,
+  projectContractStateMissingFailure,
+  resolveProjectContracts,
+  validatePersistedProjectContractState,
+} from "../shared/project-context/project-context.js";
+import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
 import {
   clipEvidenceText,
   EVIDENCE_ID_LIMIT,
@@ -34,20 +30,107 @@ import {
 } from "./evidence.js";
 import { ORCHESTRATOR_FAILURE_CODES, ORCHESTRATOR_STATE_KEYS } from "./schema.js";
 
-export type ResolvedVerificationRead =
-  | {
-      readonly ok: true;
-      readonly contract: ResolvedVerificationContract;
-      readonly verification: string;
-    }
+export type ResolvedProjectContractsRead =
+  | { readonly ok: true; readonly state: PersistedProjectContractState }
   | {
       readonly ok: false;
       readonly failure: {
         readonly code: string;
         readonly message: string;
         readonly details?: Readonly<Record<string, unknown>>;
+        readonly path?: string;
+        readonly stepId?: string;
       };
     };
+
+/**
+ * Resolves the orchestrator's single project-contracts snapshot once at
+ * `load-charter` (required architecture, then verification, then optional
+ * surface in that failure-precedence order) and persists it under
+ * `orchestrator.projectContracts` including rendered working sections.
+ *
+ * On completed-step replay it reads and closes-validates only that persisted
+ * state, never re-reading `.mountain/`; missing state fails closed with
+ * `project_contracts_state_missing`, corrupt state with
+ * `project_contracts_state_invalid`, and missing architecture refs preserve the
+ * typed `architecture_context_incomplete` failure.
+ */
+export async function readResolvedProjectContracts(): Promise<ResolvedProjectContractsRead> {
+  if (state.isReplayingCompletedStep) {
+    const persisted = await globalState.get<unknown>(ORCHESTRATOR_STATE_KEYS.projectContracts);
+    if (persisted === undefined) {
+      return {
+        ok: false,
+        failure: projectContractStateMissingFailure({
+          stepId: "load-charter",
+          missingKeys: [ORCHESTRATOR_STATE_KEYS.projectContracts],
+        }),
+      };
+    }
+    const validated = validatePersistedProjectContractState(
+      persisted,
+      "orchestrator",
+      "load-charter",
+    );
+    if (!validated.ok) {
+      return { ok: false, failure: validated.failure };
+    }
+    const contracts = validated.state;
+    const architecture = contracts.snapshot.architecture;
+    if (architecture.mode !== "required") {
+      return {
+        ok: false,
+        failure: {
+          code: "project_contracts_state_invalid",
+          message:
+            'Step "load-charter" has a corrupt persisted project contracts state (wrong architecture mode at snapshot.architecture.mode). Start a fresh run so project contracts can be resolved.',
+          details: {
+            stepId: "load-charter",
+            reason: "wrong_mode",
+            field: "snapshot.architecture.mode",
+          },
+          path: ".mountain",
+          stepId: "load-charter",
+        },
+      };
+    }
+    if (!architecture.resolution.ok) {
+      return { ok: false, failure: architecture.resolution.failure };
+    }
+    const persistedRefs = architecture.refs;
+    const missingFromLoad = ORCHESTRATOR_ARCHITECTURE_REFS.filter(
+      (ref) => !persistedRefs.includes(ref),
+    );
+    const resolvedRefs = new Set(architecture.resolution.context.refs.map((entry) => entry.ref));
+    const missingFromContext = ORCHESTRATOR_ARCHITECTURE_REFS.filter(
+      (ref) => !resolvedRefs.has(ref),
+    );
+    if (missingFromLoad.length > 0 || missingFromContext.length > 0) {
+      return {
+        ok: false,
+        failure: architectureContextIncompleteFailure({
+          stepId: "load-charter",
+          refs: ORCHESTRATOR_ARCHITECTURE_REFS,
+          missingFromLoad,
+          missingFromContext,
+          refMapName: "ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP",
+        }),
+      };
+    }
+    return { ok: true, state: contracts };
+  }
+
+  const resolved = await resolveProjectContracts({
+    consumer: "orchestrator",
+    projectDirectory: state.projectCwd ?? state.executionCwd,
+    stepId: "load-charter",
+  });
+  if (!resolved.ok) {
+    return { ok: false, failure: resolved.failure };
+  }
+  await globalState.set(ORCHESTRATOR_STATE_KEYS.projectContracts, resolved.state);
+  return { ok: true, state: resolved.state };
+}
 
 export type ExecuteOrchestratorVerificationResult =
   | {
@@ -65,160 +148,6 @@ export type ExecuteOrchestratorVerificationResult =
         readonly details?: Readonly<Record<string, unknown>>;
       };
     };
-
-/**
- * Resolves the project verification contract once at `load-charter` from the
- * target project's `.mountain/verification.json` (or the generic root
- * `package.json` fallback) and persists both the resolved contract and its
- * rendered `## Project verification contract` section.
- *
- * On completed-step replay it reads only those persisted values and never
- * re-reads `.mountain/`; a run that lacks either persisted key fails closed
- * with the typed `verification_contract_state_missing` failure.
- */
-export async function readResolvedVerificationContract(): Promise<ResolvedVerificationRead> {
-  if (state.isReplayingCompletedStep) {
-    const persistedContract = await globalState.get<ResolvedVerificationContract>(
-      ORCHESTRATOR_STATE_KEYS.verificationContract,
-    );
-    const persistedSection = await globalState.get<string>(
-      ORCHESTRATOR_STATE_KEYS.verificationSection,
-    );
-    const missingKeys: string[] = [];
-    if (persistedContract === undefined) {
-      missingKeys.push(ORCHESTRATOR_STATE_KEYS.verificationContract);
-    }
-    if (typeof persistedSection !== "string" || persistedSection.trim().length === 0) {
-      missingKeys.push(ORCHESTRATOR_STATE_KEYS.verificationSection);
-    }
-    if (
-      persistedContract === undefined ||
-      typeof persistedSection !== "string" ||
-      persistedSection.trim().length === 0
-    ) {
-      return {
-        ok: false,
-        failure: verificationContractStateMissingFailure({
-          stepId: "load-charter",
-          missingKeys,
-        }),
-      };
-    }
-    const validatedPersisted = validatePersistedVerificationContract(
-      persistedContract,
-      "load-charter",
-    );
-    if (!validatedPersisted.ok) {
-      return { ok: false, failure: validatedPersisted.failure };
-    }
-    return {
-      ok: true,
-      contract: validatedPersisted.contract,
-      verification: persistedSection,
-    };
-  }
-
-  const resolved = await loadVerificationContract({
-    projectDirectory: state.projectCwd ?? state.executionCwd,
-    stepId: "load-charter",
-  });
-  if (!resolved.ok) {
-    return { ok: false, failure: resolved.failure };
-  }
-
-  const verification = verificationContractSection(resolved.contract);
-  await globalState.set(ORCHESTRATOR_STATE_KEYS.verificationContract, resolved.contract);
-  await globalState.set(ORCHESTRATOR_STATE_KEYS.verificationSection, verification);
-  return { ok: true, contract: resolved.contract, verification };
-}
-
-export type ResolvedSurfaceRead =
-  | {
-      readonly ok: true;
-      readonly present: boolean;
-      readonly contract?: SurfaceContractDocument;
-      readonly section: string;
-    }
-  | {
-      readonly ok: false;
-      readonly failure: {
-        readonly code: string;
-        readonly message: string;
-        readonly details?: Readonly<Record<string, unknown>>;
-      };
-    };
-
-type PersistedSurfaceResolution = Extract<SurfaceContractResolution, { readonly ok: true }>;
-
-/**
- * Resolves the optional project surface contract at `load-charter` from
- * `.mountain/validation.json` and persists the resolution plus its rendered
- * `## Project surface contract` section. A missing file is not an error; a
- * malformed contract fails closed with the loader failure. On completed-step
- * replay it reads only the persisted values and never re-reads `.mountain/`.
- */
-export async function readResolvedSurfaceContract(): Promise<ResolvedSurfaceRead> {
-  if (state.isReplayingCompletedStep) {
-    const persistedResolution = await globalState.get<unknown>(
-      ORCHESTRATOR_STATE_KEYS.validationContract,
-    );
-    const persistedSection = await globalState.get<string>(
-      ORCHESTRATOR_STATE_KEYS.validationSection,
-    );
-    const missingKeys: string[] = [];
-    if (persistedResolution === undefined) {
-      missingKeys.push(ORCHESTRATOR_STATE_KEYS.validationContract);
-    }
-    if (typeof persistedSection !== "string" || persistedSection.trim().length === 0) {
-      missingKeys.push(ORCHESTRATOR_STATE_KEYS.validationSection);
-    }
-    if (
-      persistedResolution === undefined ||
-      typeof persistedSection !== "string" ||
-      persistedSection.trim().length === 0
-    ) {
-      return {
-        ok: false,
-        failure: surfaceContractStateMissingFailure({
-          stepId: "load-charter",
-          missingKeys,
-        }),
-      };
-    }
-    const validated = validatePersistedSurfaceResolution(persistedResolution, "load-charter");
-    if (!validated.ok) {
-      return { ok: false, failure: validated.failure };
-    }
-    if (!validated.resolution.ok) {
-      return { ok: false, failure: validated.resolution.failure };
-    }
-    return validated.resolution.present
-      ? {
-          ok: true,
-          present: true,
-          contract: validated.resolution.contract,
-          section: persistedSection,
-        }
-      : { ok: true, present: false, section: persistedSection };
-  }
-
-  const resolved = await loadSurfaceContract({
-    projectDirectory: state.projectCwd ?? state.executionCwd,
-    stepId: "load-charter",
-  });
-  if (!resolved.ok) {
-    return { ok: false, failure: resolved.failure };
-  }
-  const persisted: PersistedSurfaceResolution = resolved.present
-    ? { ok: true, present: true, contract: resolved.contract }
-    : { ok: true, present: false };
-  const section = surfaceContractSection(resolved.present ? resolved.contract : undefined);
-  await globalState.set(ORCHESTRATOR_STATE_KEYS.validationContract, persisted);
-  await globalState.set(ORCHESTRATOR_STATE_KEYS.validationSection, section);
-  return resolved.present
-    ? { ok: true, present: true, contract: resolved.contract, section }
-    : { ok: true, present: false, section };
-}
 
 export function createVerifyEvidenceEntry(options: {
   readonly actionSequence: number;

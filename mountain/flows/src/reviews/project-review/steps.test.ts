@@ -78,10 +78,18 @@ describe("projectReview prepare-review deterministic preparation", () => {
       return;
     }
     const prepared = await readPrepared(result.runDir);
-    expect(prepared.architectureAvailability).toBe("present");
-    expect(prepared.architectureSection).toContain("CHARTER_TOKEN");
-    expect(prepared.verificationAvailability).toBe("present");
-    expect(prepared.verificationSection).toContain("- edit: `pnpm lint`");
+    const contracts = prepared.contracts as {
+      snapshot: {
+        architecture: { context: { availability: string } };
+        verification: { ok: boolean };
+      };
+      sections: { architecture: string; verification: string; surface: string };
+    };
+    expect(contracts.snapshot.architecture.context.availability).toBe("present");
+    expect(contracts.sections.architecture).toContain("CHARTER_TOKEN");
+    expect(contracts.snapshot.verification.ok).toBe(true);
+    expect(contracts.sections.verification).toContain("- edit: `pnpm lint`");
+    expect(contracts.sections.surface).toContain("## Project surface contract");
     expect(result.output).toMatchObject({ status: "completed", family: "architecture" });
   });
 
@@ -104,10 +112,17 @@ describe("projectReview prepare-review deterministic preparation", () => {
       return;
     }
     const prepared = await readPrepared(result.runDir);
-    expect(prepared.architectureAvailability).toBe("absent");
-    expect(prepared.verificationAvailability).toBe("degraded");
-    expect(prepared.verificationSection).toContain("Source: degraded");
-    expect(prepared.verificationSection).toContain("verification_contract_invalid");
+    const contracts = prepared.contracts as {
+      snapshot: {
+        architecture: { context: { availability: string } };
+        verification: { ok: boolean };
+      };
+      sections: { verification: string; surface: string };
+    };
+    expect(contracts.snapshot.architecture.context.availability).toBe("absent");
+    expect(contracts.snapshot.verification.ok).toBe(false);
+    expect(contracts.sections.verification).toContain("Source: degraded");
+    expect(contracts.sections.verification).toContain("verification_contract_invalid");
     expect(result.output).toMatchObject({ status: "completed", family: "bug-hunt" });
   });
 
@@ -288,8 +303,11 @@ describe("projectReview completed-step replay", () => {
       return;
     }
     const before = await readPrepared(failed.runDir);
-    expect(before.architectureSection).toContain("REPLAY_CHARTER_TOKEN");
-    expect(before.verificationSection).toContain("- edit: `pnpm lint`");
+    const beforeContracts = before.contracts as {
+      sections: { architecture: string; verification: string };
+    };
+    expect(beforeContracts.sections.architecture).toContain("REPLAY_CHARTER_TOKEN");
+    expect(beforeContracts.sections.verification).toContain("- edit: `pnpm lint`");
 
     await rm(join(cwd, ".mountain"), { recursive: true, force: true });
 
@@ -306,9 +324,13 @@ describe("projectReview completed-step replay", () => {
       return;
     }
     const after = await readPrepared(retried.runDir);
-    expect(after.architectureAvailability).toBe("present");
-    expect(after.architectureSection).toContain("REPLAY_CHARTER_TOKEN");
-    expect(after.verificationSection).toContain("- edit: `pnpm lint`");
+    const afterContracts = after.contracts as {
+      snapshot: { architecture: { context: { availability: string } } };
+      sections: { architecture: string; verification: string };
+    };
+    expect(afterContracts.snapshot.architecture.context.availability).toBe("present");
+    expect(afterContracts.sections.architecture).toContain("REPLAY_CHARTER_TOKEN");
+    expect(afterContracts.sections.verification).toContain("- edit: `pnpm lint`");
     expect(JSON.stringify(after)).toBe(JSON.stringify(before));
     expect(retried.output).toMatchObject({ status: "completed", family: "architecture" });
   });
@@ -321,25 +343,40 @@ describe("projectReview completed-step replay", () => {
       expect(missing.failure.details).toMatchObject({ stepId: "prepare-review" });
     }
 
+    const validContracts = {
+      schemaVersion: 1,
+      consumer: "projectReview",
+      snapshot: {
+        schemaVersion: 1,
+        consumer: "projectReview",
+        architecture: { mode: "optional", context: { availability: "absent" } },
+        verification: {
+          ok: true,
+          contract: { schemaVersion: 1, source: "none", commands: {} },
+        },
+        surface: { ok: true, present: false },
+      },
+      sections: {
+        verification: "## Project verification contract",
+        surface: "## Project surface contract\n\nSource: none",
+      },
+    };
     const corrupt = await readPersistedPreparedReview(async () => ({
       input: { family: "docs", scope: "Review docs.", maxFindings: 20 },
-      architectureAvailability: "absent",
-      verificationAvailability: "absent",
+      contracts: { ...validContracts, sections: { verification: 42 } },
     }));
     expect(corrupt.ok).toBe(false);
     if (!corrupt.ok) {
       expect(corrupt.failure.code).toBe("project_review_state_invalid");
       expect(corrupt.failure.details).toMatchObject({
         stepId: "prepare-review",
-        reason: "verificationSection is invalid",
+        reason: "contracts state is invalid",
       });
     }
 
     const valid = await readPersistedPreparedReview(async () => ({
       input: { family: "docs", scope: "Review docs.", maxFindings: 20 },
-      architectureAvailability: "absent",
-      verificationAvailability: "absent",
-      verificationSection: "## Project verification contract",
+      contracts: validContracts,
     }));
     expect(valid.ok).toBe(true);
     if (valid.ok) {

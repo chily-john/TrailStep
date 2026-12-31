@@ -1,14 +1,12 @@
 import {
   type AgentCellCheck,
   type AgentCellFinding,
+  isValidAgentCellFindings,
   normalizeAgentCellChecks,
   normalizeAgentCellFindings,
 } from "../../shared/agent-cell/agent-cell.js";
-import { validatePersistedVerificationContract } from "../../shared/verification-contract/verification-contract.js";
-import { validatePersistedSurfaceResolution } from "../../validation/surface-contract/surface-contract.js";
+import { validatePersistedProjectContractState } from "../../shared/project-context/project-context.js";
 import {
-  type PersistedSurfaceResolution,
-  surfaceContractSection,
   VALIDATION_FAILURE_CODES,
   type ValidationCheck,
   type ValidationExecutionResult,
@@ -273,103 +271,30 @@ export function validatePersistedImplementationLoopPrepared(
   if (typeof value.projectDirectory !== "string" || value.projectDirectory.trim().length === 0) {
     return { ok: false, reason: "projectDirectory is invalid" };
   }
-  if (!OPTIONAL_CONTEXT_AVAILABILITIES.has(value.architectureAvailability as string)) {
-    return { ok: false, reason: "architectureAvailability is invalid" };
+  const validatedContracts = validatePersistedProjectContractState(
+    value.contracts,
+    "implementationLoop",
+    "prepare-loop",
+  );
+  if (!validatedContracts.ok) {
+    return { ok: false, reason: "contracts state is invalid" };
   }
-  if (
-    value.architectureSection !== undefined &&
-    !isNonEmptyBoundedString(value.architectureSection, IMPLEMENTATION_LOOP_LIMITS.maxSectionLength)
-  ) {
-    return { ok: false, reason: "architectureSection is invalid" };
+  if (value.readiness !== "ready" && value.readiness !== "blocked") {
+    return { ok: false, reason: "readiness is invalid" };
   }
-  if (!OPTIONAL_CONTEXT_AVAILABILITIES.has(value.verificationAvailability as string)) {
-    return { ok: false, reason: "verificationAvailability is invalid" };
+  if (!Array.isArray(value.blockers) || !isValidAgentCellFindings(value.blockers)) {
+    return { ok: false, reason: "blockers are invalid" };
   }
-  if (
-    !isNonEmptyBoundedString(
-      value.verificationSection,
-      IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
-    )
-  ) {
-    return { ok: false, reason: "verificationSection is invalid" };
+  if (value.blockers.length > IMPLEMENTATION_LOOP_LIMITS.maxFindings) {
+    return { ok: false, reason: "blockers are invalid" };
   }
-  if (
-    value.surfaceAvailability !== "present" &&
-    value.surfaceAvailability !== "absent" &&
-    value.surfaceAvailability !== "degraded"
-  ) {
-    return { ok: false, reason: "surfaceAvailability is invalid" };
+  if (value.readiness === "blocked" && value.blockers.length === 0) {
+    return { ok: false, reason: "blocked readiness requires blockers" };
   }
-  if (
-    !isNonEmptyBoundedString(
-      value.surfaceSection,
-      IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
-    )
-  ) {
-    return { ok: false, reason: "surfaceSection is invalid" };
-  }
-  if (!isValidPersistedVerificationResolution(value.verification)) {
-    return { ok: false, reason: "verification resolution is invalid" };
-  }
-  const surfaceResolution = validatePersistedSurfaceResolution(value.surface, "prepare-loop");
-  if (!surfaceResolution.ok) {
-    return { ok: false, reason: "surface resolution is invalid" };
+  if (value.readiness === "ready" && value.blockers.length > 0) {
+    return { ok: false, reason: "ready readiness cannot carry blockers" };
   }
   return { ok: true, value: value as unknown as ImplementationLoopPrepared };
-}
-
-function isValidPersistedVerificationResolution(value: unknown): boolean {
-  if (!isPlainRecord(value) || typeof value.ok !== "boolean") {
-    return false;
-  }
-  if (value.ok === true) {
-    return validatePersistedVerificationContract(value.contract, "prepare-loop").ok;
-  }
-  const failure = value.failure;
-  return (
-    isPlainRecord(failure) &&
-    typeof failure.code === "string" &&
-    typeof failure.message === "string" &&
-    typeof failure.path === "string" &&
-    typeof failure.stepId === "string"
-  );
-}
-
-export function surfaceResolutionSection(surface: PersistedSurfaceResolution): {
-  readonly availability: "present" | "absent" | "degraded";
-  readonly section: string;
-} {
-  if (!surface.ok) {
-    return {
-      availability: "degraded",
-      section: clipText(
-        [
-          "## Project surface contract",
-          "",
-          "Source: degraded (project surface contract unavailable)",
-          `${surface.failure.code}: ${surface.failure.message}`,
-          "Report the degraded surface contract instead of inventing surfaces.",
-        ].join("\n"),
-        IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
-      ),
-    };
-  }
-  if (!surface.present) {
-    return {
-      availability: "absent",
-      section: clipText(
-        surfaceContractSection(undefined),
-        IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
-      ),
-    };
-  }
-  return {
-    availability: "present",
-    section: clipText(
-      surfaceContractSection(surface.contract),
-      IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
-    ),
-  };
 }
 
 export function boundSummary(value: string): string {
@@ -410,29 +335,15 @@ function hasOnlyKeys(record: Record<string, unknown>, allowed: ReadonlySet<strin
   return Object.keys(record).every((key) => allowed.has(key));
 }
 
-function isNonEmptyBoundedString(value: unknown, maxLength: number): value is string {
-  return typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
-}
-
-const OPTIONAL_CONTEXT_AVAILABILITIES: ReadonlySet<string> = new Set([
-  "present",
-  "absent",
-  "degraded",
-]);
 const PLAN_KEYS: ReadonlySet<string> = new Set(["status", "summary", "plan"]);
 const REVIEW_KEYS: ReadonlySet<string> = new Set(["status", "summary", "findings"]);
 const IMPLEMENT_KEYS: ReadonlySet<string> = new Set(["status", "summary", "changedFiles"]);
 const PREPARED_KEYS: ReadonlySet<string> = new Set([
   "input",
   "projectDirectory",
-  "architectureAvailability",
-  "architectureSection",
-  "verificationAvailability",
-  "verificationSection",
-  "surfaceAvailability",
-  "surfaceSection",
-  "verification",
-  "surface",
+  "contracts",
+  "readiness",
+  "blockers",
 ]);
 const NORMALIZED_INPUT_KEYS: ReadonlySet<string> = new Set([
   "request",

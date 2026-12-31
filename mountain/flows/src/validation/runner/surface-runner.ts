@@ -2,7 +2,10 @@ import { access, mkdir, mkdtemp, readdir, rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { type ManagedCommandResult, startManagedProcess } from "@trailstep/authoring";
-import { formatArgv, type SurfaceDefinition } from "../surface-contract/surface-contract.js";
+import {
+  formatArgv,
+  type SurfaceDefinition,
+} from "../../shared/project-context/surface-contract/surface-contract.js";
 import { inferMediaType, scanSurfaceArtifacts } from "./artifacts.js";
 import {
   CLEANUP_TIMEOUT_MS,

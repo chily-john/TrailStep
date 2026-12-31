@@ -108,18 +108,43 @@ describe("implementationLoop input schema and bounds", () => {
   it("validates persisted prepared state fail-closed", () => {
     expect(validatePersistedImplementationLoopPrepared(undefined)).toMatchObject({ ok: false });
     expect(validatePersistedImplementationLoopPrepared({ input: {} })).toMatchObject({ ok: false });
+    const contracts = {
+      schemaVersion: 1,
+      consumer: "implementationLoop",
+      snapshot: {
+        schemaVersion: 1,
+        consumer: "implementationLoop",
+        architecture: { mode: "optional", context: { availability: "absent" } },
+        verification: {
+          ok: true,
+          contract: { schemaVersion: 1, source: "none", commands: {} },
+        },
+        surface: { ok: true, present: false },
+      },
+      sections: {
+        verification: "## Project verification contract\n\nnone",
+        surface: "## Project surface contract\n\nnone",
+      },
+    };
+    const validPrepared = {
+      input: { request: "x", verificationTier: "gate", maxFixAttempts: 2 },
+      projectDirectory: "/tmp/project",
+      contracts,
+      readiness: "ready",
+      blockers: [],
+    };
+    expect(validatePersistedImplementationLoopPrepared(validPrepared)).toMatchObject({ ok: true });
+    expect(
+      validatePersistedImplementationLoopPrepared({ ...validPrepared, extra: true }),
+    ).toMatchObject({ ok: false });
+    expect(
+      validatePersistedImplementationLoopPrepared({ ...validPrepared, readiness: "blocked" }),
+    ).toMatchObject({ ok: false });
     expect(
       validatePersistedImplementationLoopPrepared({
-        input: { request: "x", verificationTier: "gate", maxFixAttempts: 2 },
-        projectDirectory: "/tmp/project",
-        architectureAvailability: "absent",
-        verificationAvailability: "absent",
-        verificationSection: "## Project verification contract\n\nnone",
-        surfaceAvailability: "absent",
-        surfaceSection: "## Project surface contract\n\nnone",
-        verification: { ok: true, contract: { schemaVersion: 1, source: "none", commands: {} } },
-        surface: { ok: true, present: false },
+        ...validPrepared,
+        contracts: { ...contracts, consumer: "validation" },
       }),
-    ).toMatchObject({ ok: true });
+    ).toMatchObject({ ok: false });
   });
 });

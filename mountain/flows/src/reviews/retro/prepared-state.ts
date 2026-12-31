@@ -2,7 +2,7 @@ import { jsonSchema } from "@trailstep/authoring";
 import type { EvidenceCoverage } from "../../shared/project-context/project-context.js";
 import {
   evidenceCoverageJsonSchema,
-  PROJECT_CONTEXT_LIMITS,
+  validatePersistedProjectContractState,
 } from "../../shared/project-context/project-context.js";
 import { PROJECT_FLOW_STORE_LIMITS } from "../reviews.js";
 import { RETRO_LIMITS, type RetroPromptInput, retroInput } from "./schema.js";
@@ -11,15 +11,9 @@ const evidenceCoverageShape = jsonSchema<EvidenceCoverage>(evidenceCoverageJsonS
 
 const PREPARED_KEYS: ReadonlySet<string> = new Set([
   "input",
-  "optionalContext",
+  "contracts",
   "evidence",
   "projectFlows",
-]);
-const OPTIONAL_CONTEXT_KEYS: ReadonlySet<string> = new Set([
-  "architectureAvailability",
-  "architectureSection",
-  "verificationAvailability",
-  "verificationSection",
 ]);
 const EVIDENCE_KEYS: ReadonlySet<string> = new Set(["digest", "coverage"]);
 const PROJECT_FLOWS_KEYS: ReadonlySet<string> = new Set(["digest", "availability"]);
@@ -30,12 +24,6 @@ const NORMALIZED_INPUT_KEYS: ReadonlySet<string> = new Set([
   "focus",
   "scope",
 ]);
-const OPTIONAL_CONTEXT_AVAILABILITIES: ReadonlySet<string> = new Set([
-  "present",
-  "absent",
-  "degraded",
-]);
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -108,42 +96,13 @@ export function validatePersistedRetroPrepared(
     return { ok: false, reason: "input.scope is invalid" };
   }
 
-  const optionalContext = value.optionalContext;
-  if (!isPlainRecord(optionalContext)) {
-    return { ok: false, reason: "optionalContext must be a plain object" };
-  }
-  if (!hasOnlyKeys(optionalContext, OPTIONAL_CONTEXT_KEYS)) {
-    return { ok: false, reason: "optionalContext has unknown fields" };
-  }
-  if (
-    typeof optionalContext.architectureAvailability !== "string" ||
-    !OPTIONAL_CONTEXT_AVAILABILITIES.has(optionalContext.architectureAvailability)
-  ) {
-    return { ok: false, reason: "architectureAvailability is invalid" };
-  }
-  if (
-    optionalContext.architectureSection !== undefined &&
-    !isNonEmptyBoundedString(
-      optionalContext.architectureSection,
-      PROJECT_CONTEXT_LIMITS.maxArchitectureSectionLength,
-    )
-  ) {
-    return { ok: false, reason: "architectureSection is invalid" };
-  }
-  if (
-    typeof optionalContext.verificationAvailability !== "string" ||
-    !OPTIONAL_CONTEXT_AVAILABILITIES.has(optionalContext.verificationAvailability)
-  ) {
-    return { ok: false, reason: "verificationAvailability is invalid" };
-  }
-  if (
-    typeof optionalContext.verificationSection !== "string" ||
-    !isNonEmptyBoundedString(
-      optionalContext.verificationSection,
-      PROJECT_CONTEXT_LIMITS.maxVerificationSectionLength,
-    )
-  ) {
-    return { ok: false, reason: "verificationSection is invalid" };
+  const validatedContracts = validatePersistedProjectContractState(
+    value.contracts,
+    "retro",
+    "prepare-evidence",
+  );
+  if (!validatedContracts.ok) {
+    return { ok: false, reason: "contracts state is invalid" };
   }
 
   const evidence = value.evidence;

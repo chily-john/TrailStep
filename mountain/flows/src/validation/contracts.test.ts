@@ -25,7 +25,10 @@ vi.mock("@trailstep/authoring", async (importOriginal) => {
   return { ...actual, state: fake.state };
 });
 
-import { resolveValidationSurfaceContract, resolveValidationVerification } from "./contracts.js";
+import {
+  readPersistedValidationProjectContracts,
+  resolveValidationProjectContracts,
+} from "./contracts.js";
 import { VALIDATION_STATE_KEYS } from "./schema.js";
 
 const created: string[] = [];
@@ -51,152 +54,138 @@ async function missingProject(): Promise<string> {
   return join(root, "missing-project");
 }
 
-describe("validation contract replay", () => {
-  it("reads persisted verification and surface resolutions without re-reading .mountain", async () => {
+async function writeValidContracts(root: string): Promise<void> {
+  await mkdir(join(root, ".mountain"), { recursive: true });
+  await writeFile(
+    join(root, ".mountain", "verification.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      commands: {
+        edit: 'node -e "process.exit(0)"',
+        focusedTests: 'node -e "process.exit(0)"',
+        fullGate: 'node -e "process.exit(0)"',
+        realSurface: 'node -e "process.exit(0)"',
+        generatedSync: 'node -e "process.exit(0)"',
+      },
+    }),
+    "utf8",
+  );
+  await writeFile(
+    join(root, ".mountain", "validation.json"),
+    JSON.stringify({ schemaVersion: 1, surfaces: { cli: { kind: "cli", cwd: "." } } }),
+    "utf8",
+  );
+}
+
+describe("validation project contracts replay", () => {
+  it("resolves one snapshot and reads only persisted validation.contracts on replay", async () => {
     const mutationTarget = await missingProject();
-    await mkdir(mutationTarget, { recursive: true });
+    await writeValidContracts(mutationTarget);
     fake.state.projectCwd = mutationTarget;
     fake.state.isReplayingCompletedStep = false;
 
-    await mkdir(join(mutationTarget, ".mountain"), { recursive: true });
-    await writeFile(
-      join(mutationTarget, ".mountain", "verification.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        commands: {
-          edit: 'node -e "process.exit(0)"',
-          focusedTests: 'node -e "process.exit(0)"',
-          fullGate: 'node -e "process.exit(0)"',
-          realSurface: 'node -e "process.exit(0)"',
-          generatedSync: 'node -e "process.exit(0)"',
-        },
-      }),
-      "utf8",
-    );
-    await writeFile(
-      join(mutationTarget, ".mountain", "validation.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        surfaces: { cli: { kind: "cli", cwd: "." } },
-      }),
-      "utf8",
-    );
-
-    const liveVerification = await resolveValidationVerification(
-      mutationTarget,
-      "load-verification",
-    );
-    expect(liveVerification.ok).toBe(true);
-    const liveSurface = await resolveValidationSurfaceContract(
-      mutationTarget,
-      "load-surface-contract",
-    );
-    expect(liveSurface).toMatchObject({ ok: true, present: true });
-    expect(fake.store.get(VALIDATION_STATE_KEYS.verification)).toEqual(liveVerification);
-    expect(fake.store.get(VALIDATION_STATE_KEYS.surface)).toEqual(liveSurface);
+    const live = await resolveValidationProjectContracts(mutationTarget, "load-project-contracts");
+    expect(live.ok).toBe(true);
+    if (!live.ok) return;
+    expect(live.state.snapshot.architecture).toEqual({ mode: "skipped" });
+    expect(live.state.snapshot.verification).toMatchObject({ ok: true });
+    expect(live.state.snapshot.surface).toMatchObject({ ok: true, present: true });
+    expect(fake.store.get(VALIDATION_STATE_KEYS.contracts)).toEqual(live.state);
 
     await rm(join(mutationTarget, ".mountain"), { recursive: true, force: true });
     fake.state.isReplayingCompletedStep = true;
-    const replayedVerification = await resolveValidationVerification(
+    const replayed = await resolveValidationProjectContracts(
       mutationTarget,
-      "load-verification",
+      "load-project-contracts",
     );
-    const replayedSurface = await resolveValidationSurfaceContract(
-      mutationTarget,
-      "load-surface-contract",
-    );
-    expect(replayedVerification).toEqual(liveVerification);
-    expect(replayedSurface).toEqual(liveSurface);
+    expect(replayed).toEqual(live);
   });
 
-  it("fails closed when replay state is missing instead of falling back to disk", async () => {
+  it("fails closed with project_contracts_state_missing and validation.contracts on replay", async () => {
     fake.state.isReplayingCompletedStep = true;
     fake.state.projectCwd = await missingProject();
 
-    const verification = await resolveValidationVerification(
+    const result = await resolveValidationProjectContracts(
       fake.state.projectCwd,
-      "load-verification",
+      "load-project-contracts",
     );
-    expect(verification.ok).toBe(false);
-    if (!verification.ok) {
-      expect(verification.failure.code).toBe("verification_contract_state_missing");
-    }
-    const surface = await resolveValidationSurfaceContract(
-      fake.state.projectCwd,
-      "load-surface-contract",
-    );
-    expect(surface.ok).toBe(false);
-    if (!surface.ok) {
-      expect(surface.failure.code).toBe("surface_contract_state_missing");
-      expect(surface.failure.details).toMatchObject({
-        stepId: "load-surface-contract",
-        missingKeys: [VALIDATION_STATE_KEYS.surface],
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.failure.code).toBe("project_contracts_state_missing");
+      expect(result.failure.details).toMatchObject({
+        stepId: "load-project-contracts",
+        missingKeys: [VALIDATION_STATE_KEYS.contracts],
       });
+      expect(result.failure.message).toContain("validation.contracts");
     }
   });
 
-  it("fails closed with surface_contract_state_invalid for corrupt persisted surface state on replay", async () => {
+  it("fails closed with project_contracts_state_invalid for corrupt persisted contracts", async () => {
     fake.state.isReplayingCompletedStep = true;
-    const corruptValues: readonly { readonly value: unknown; readonly reason: string }[] = [
-      { value: "not an object", reason: "not_an_object" },
-      {
-        value: { ok: true, present: true, contract: { schemaVersion: 1, surfaces: {} } },
-        reason: "empty_object",
-      },
-      {
-        value: {
+    await writeValidContracts(await missingProject());
+    const valid = await readPersistedValidationProjectContracts("seed");
+    expect(valid.ok).toBe(false);
+
+    const liveRoot = await missingProject();
+    await writeValidContracts(liveRoot);
+    fake.state.isReplayingCompletedStep = false;
+    const resolved = await resolveValidationProjectContracts(liveRoot, "load-project-contracts");
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    const corruptValues: readonly unknown[] = [
+      "not an object",
+      (() => {
+        const value = structuredClone(resolved.state) as Record<string, unknown>;
+        const snapshot = value.snapshot as Record<string, unknown>;
+        snapshot.surface = {
           ok: true,
           present: true,
-          contract: { schemaVersion: 1, surfaces: { cli: { kind: "cli" } }, unknown: true },
-        },
-        reason: "unknown_field",
-      },
-      {
-        value: {
+          contract: { schemaVersion: 1, surfaces: {} },
+        };
+        return value;
+      })(),
+      (() => {
+        const value = structuredClone(resolved.state) as Record<string, unknown>;
+        const snapshot = value.snapshot as Record<string, unknown>;
+        snapshot.verification = {
           ok: true,
-          present: true,
-          contract: { schemaVersion: 1, surfaces: { cli: { kind: "cli" } } },
-          extra: 1,
-        },
-        reason: "unknown_field",
-      },
-      { value: { ok: true, present: false, contract: {} }, reason: "unexpected_contract" },
-      { value: { ok: false, failure: { code: "x" } }, reason: "wrong_type" },
+          contract: { schemaVersion: 1, source: "file", commands: { edit: "x" } },
+        };
+        return value;
+      })(),
+      (() => {
+        const value = structuredClone(resolved.state) as Record<string, unknown>;
+        return { ...value, extra: true };
+      })(),
     ];
-    for (const { value, reason } of corruptValues) {
-      fake.store.set(VALIDATION_STATE_KEYS.surface, value);
-      const result = await resolveValidationSurfaceContract(
-        fake.state.projectCwd ?? "/tmp/missing",
-        "load-surface-contract",
-      );
+    fake.state.isReplayingCompletedStep = true;
+    for (const value of corruptValues) {
+      fake.store.set(VALIDATION_STATE_KEYS.contracts, value);
+      const result = await resolveValidationProjectContracts(liveRoot, "load-project-contracts");
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.failure.code).toBe("surface_contract_state_invalid");
-        expect(result.failure.details).toMatchObject({
-          stepId: "load-surface-contract",
-          reason,
-        });
+        expect(result.failure.code).toBe("project_contracts_state_invalid");
+        expect(result.failure.message).toContain("validation.contracts");
       }
     }
   });
 
-  it("preserves a valid persisted malformed-contract failure resolution on replay", async () => {
+  it("preserves a persisted malformed-contract snapshot resolution on replay", async () => {
+    const root = await missingProject();
+    await mkdir(join(root, ".mountain"), { recursive: true });
+    await writeFile(join(root, ".mountain", "verification.json"), "{ not json", "utf8");
+    fake.state.isReplayingCompletedStep = false;
+    const live = await resolveValidationProjectContracts(root, "load-project-contracts");
+    expect(live.ok).toBe(true);
+    if (!live.ok) return;
+    expect(live.state.snapshot.verification).toMatchObject({
+      ok: false,
+      failure: { code: "verification_contract_invalid" },
+    });
+
+    await rm(join(root, ".mountain"), { recursive: true, force: true });
     fake.state.isReplayingCompletedStep = true;
-    const persistedFailure = {
-      ok: false as const,
-      failure: {
-        code: "surface_contract_invalid" as const,
-        message: "bad contract",
-        details: { reason: "malformed_json" },
-        path: ".mountain/validation.json",
-        stepId: "load-surface-contract",
-      },
-    };
-    fake.store.set(VALIDATION_STATE_KEYS.surface, persistedFailure);
-    const result = await resolveValidationSurfaceContract(
-      fake.state.projectCwd ?? "/tmp/missing",
-      "load-surface-contract",
-    );
-    expect(result).toEqual(persistedFailure);
+    const replayed = await readPersistedValidationProjectContracts("load-project-contracts");
+    expect(replayed).toEqual(live);
   });
 });

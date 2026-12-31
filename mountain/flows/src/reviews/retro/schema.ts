@@ -9,7 +9,7 @@ import {
 import {
   type EvidenceCoverage,
   evidenceCoverageJsonSchema,
-  type OptionalContextAvailability,
+  type PersistedProjectContractState,
 } from "../../shared/project-context/project-context.js";
 import {
   type OptionalProjectFlowStore,
@@ -276,13 +276,6 @@ export const retroOutput = jsonSchema<RetroOutput>({
   additionalProperties: false,
 });
 
-export interface RetroOptionalContextPreparation extends Record<string, unknown> {
-  readonly architectureAvailability: OptionalContextAvailability;
-  readonly architectureSection?: string;
-  readonly verificationAvailability: OptionalContextAvailability;
-  readonly verificationSection: string;
-}
-
 export interface RetroEvidencePreparation extends Record<string, unknown> {
   readonly digest: string;
   readonly coverage: EvidenceCoverage;
@@ -290,7 +283,7 @@ export interface RetroEvidencePreparation extends Record<string, unknown> {
 
 export interface RetroPromptInput extends Record<string, unknown> {
   readonly input: NormalizedRetroInput;
-  readonly optionalContext: RetroOptionalContextPreparation;
+  readonly contracts: PersistedProjectContractState;
   readonly evidence: RetroEvidencePreparation;
   readonly projectFlows: OptionalProjectFlowStore;
 }

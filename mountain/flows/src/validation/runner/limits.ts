@@ -1,4 +1,4 @@
-import { SURFACE_CONTRACT_LIMITS } from "../surface-contract/surface-contract.js";
+import { SURFACE_CONTRACT_LIMITS } from "../../shared/project-context/surface-contract/surface-contract.js";
 
 /** Fixed runner limits; caller-provided limits may only tighten them. */
 export const VALIDATION_LIMITS = {

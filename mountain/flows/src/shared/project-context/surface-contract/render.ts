@@ -127,22 +127,34 @@ function surfaceLines(id: string, surface: SurfaceDefinition): string[] {
  * Launch environment values are never rendered (keys only), so secrets stay
  * out of prompts. A missing contract renders an honest no-surfaces notice.
  */
-export function surfaceContractSection(contract: SurfaceContractDocument | undefined): string {
+export function surfaceContractSection(
+  contract: SurfaceContractDocument | undefined,
+  mode: "working" | "readonly" = "working",
+): string {
   const sections: string[] = ["## Project surface contract"];
+  const readonlySuffix =
+    mode === "readonly"
+      ? [
+          "Read-only context: this review/retro does not run or gate on declared surfaces. Report absence or unobserved surfaces honestly.",
+        ]
+      : [];
   if (contract === undefined) {
     sections.push(
       "Source: none (no .mountain/validation.json). No declared surfaces; the surface tier falls back to the verification realSurface command.",
     );
+    sections.push(...readonlySuffix);
     return sections.join("\n\n");
   }
   sections.push("Source: .mountain/validation.json");
   const entries = Object.entries(contract.surfaces);
   if (entries.length === 0) {
     sections.push("No surfaces are declared.");
+    sections.push(...readonlySuffix);
     return sections.join("\n\n");
   }
   for (const [id, surface] of entries) {
     sections.push(surfaceLines(id, surface).join("\n"));
   }
+  sections.push(...readonlySuffix);
   return sections.join("\n\n");
 }

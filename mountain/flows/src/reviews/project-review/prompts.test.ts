@@ -7,6 +7,47 @@ import {
   type ProjectReviewPromptInput,
 } from "./schema.js";
 
+function readonlyContracts(
+  overrides: {
+    readonly architectureAvailability?: "present" | "absent" | "degraded";
+    readonly architectureSection?: string;
+    readonly verificationSection?: string;
+  } = {},
+): ProjectReviewPromptInput["contracts"] {
+  const architectureAvailability = overrides.architectureAvailability ?? "absent";
+  return {
+    schemaVersion: 1,
+    consumer: "projectReview",
+    snapshot: {
+      schemaVersion: 1,
+      consumer: "projectReview",
+      architecture: {
+        mode: "optional",
+        context: {
+          availability: architectureAvailability,
+          ...(overrides.architectureSection === undefined
+            ? {}
+            : { section: overrides.architectureSection }),
+        },
+      },
+      verification: {
+        ok: true,
+        contract: { schemaVersion: 1, source: "none", commands: {} },
+      },
+      surface: { ok: true, present: false },
+    },
+    sections: {
+      ...(overrides.architectureSection === undefined
+        ? {}
+        : { architecture: overrides.architectureSection }),
+      verification:
+        overrides.verificationSection ??
+        "## Project verification contract\n\nSource: none (no declaration)\nNo verification commands are available for this project.",
+      surface: "## Project surface contract\n\nSource: none",
+    },
+  };
+}
+
 function preparedInput(
   family: ProjectReviewFamily,
   overrides: Partial<ProjectReviewPromptInput> = {},
@@ -17,10 +58,7 @@ function preparedInput(
       scope: "Review the requested project surface.",
       maxFindings: 7,
     },
-    architectureAvailability: "absent",
-    verificationAvailability: "absent",
-    verificationSection:
-      "## Project verification contract\n\nSource: none (no declaration)\nNo verification commands are available for this project.",
+    contracts: readonlyContracts(),
     ...overrides,
   };
 }
@@ -83,10 +121,11 @@ describe("projectReviewPrompt family guidance", () => {
           runIds: ["run-1"],
           maxFindings: 3,
         },
-        architectureAvailability: "present",
-        architectureSection: "## Project architecture context\n\nARCH_TOKEN",
-        verificationAvailability: "present",
-        verificationSection: "## Project verification contract\n\nVERIFY_TOKEN",
+        contracts: readonlyContracts({
+          architectureAvailability: "present",
+          architectureSection: "## Project architecture context\n\nARCH_TOKEN",
+          verificationSection: "## Project verification contract\n\nVERIFY_TOKEN",
+        }),
         evidenceDigest: "## Recent review and retro evidence\n\nEVIDENCE_TOKEN",
         projectFlowsDigest: "## Project flow store (.mountain/flows)\n\nSTORE_TOKEN",
       }),
@@ -103,7 +142,9 @@ describe("projectReviewPrompt family guidance", () => {
 
   it("notes architecture absence explicitly instead of failing or inventing rulings", () => {
     const prompt = projectReviewPrompt({
-      input: preparedInput("architecture", { architectureAvailability: "degraded" }),
+      input: preparedInput("architecture", {
+        contracts: readonlyContracts({ architectureAvailability: "degraded" }),
+      }),
     });
 
     expect(prompt).toContain("## Project architecture context");

@@ -1,9 +1,11 @@
+import type {
+  PersistedProjectContractState,
+  SurfaceContractResolution,
+} from "../shared/project-context/project-context.js";
 import type { VerificationCommandKey } from "../shared/verification-contract/verification-contract.js";
 import { resolveContainedPathReal } from "./runner/runner.js";
 import {
-  type PersistedSurfaceResolution,
   type PersistedValidationInput,
-  type PersistedVerificationResolution,
   VALIDATION_FAILURE_CODES,
   type ValidationFinding,
   type ValidationPlan,
@@ -13,8 +15,8 @@ import {
 
 export interface BuildValidationPlanOptions {
   readonly input: PersistedValidationInput;
-  readonly verification: PersistedVerificationResolution;
-  readonly surface: PersistedSurfaceResolution;
+  /** The single persisted project-contracts state; plan consumes its snapshot when input is valid. */
+  readonly contracts?: PersistedProjectContractState;
   readonly tmpDir: string | undefined;
   readonly fallbackCwd: string | undefined;
 }
@@ -30,7 +32,7 @@ function blockerFromContractFailure(
 
 function tierKeys(
   tier: ValidationTier,
-  surface: PersistedSurfaceResolution,
+  surface: SurfaceContractResolution,
 ): {
   readonly keys: VerificationCommandKey[];
   readonly runSurface: boolean;
@@ -60,7 +62,7 @@ function tierKeys(
 export async function buildValidationPlan(
   options: BuildValidationPlanOptions,
 ): Promise<ValidationPlan> {
-  const { input, verification, surface, tmpDir, fallbackCwd } = options;
+  const { input, contracts, tmpDir, fallbackCwd } = options;
   if (!input.ok) {
     return {
       targetCwd: fallbackCwd ?? process.cwd(),
@@ -73,6 +75,28 @@ export async function buildValidationPlan(
       blockers: [input.finding],
     };
   }
+  if (contracts === undefined) {
+    return {
+      targetCwd: input.input.targetCwd,
+      tier: input.input.tier,
+      scratchDir: tmpDir,
+      artifactsDir: undefined,
+      verificationKeys: [],
+      runSurface: false,
+      timeoutMs: input.input.timeoutMs,
+      blockers: [
+        validationFinding(
+          "project_contracts_state_missing: the project contracts snapshot was unavailable when planning validation.",
+          {
+            requiredFix:
+              "Start a fresh validation run so the project contracts snapshot is persisted before planning.",
+          },
+        ),
+      ],
+    };
+  }
+  const verification = contracts.snapshot.verification;
+  const surface = contracts.snapshot.surface;
 
   const normalized = input.input;
   const blockers: ValidationFinding[] = [];

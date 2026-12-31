@@ -1,5 +1,6 @@
 import { list, promptSections, section } from "@trailstep/authoring";
 import { observationGuidance } from "../../shared/agent-cell/agent-cell.js";
+import { projectContractArchitectureAvailability } from "../../shared/project-context/project-context.js";
 import type { ProjectReviewFamily, ProjectReviewPromptInput } from "./schema.js";
 
 /**
@@ -56,10 +57,10 @@ export function projectReviewPrompt({
       ? undefined
       : section("Paths to focus on", list(normalized.paths));
   const architectureSection =
-    input.architectureSection ??
+    input.contracts.sections.architecture ??
     section(
       "Project architecture context",
-      `No project architecture context was available for this review (availability: ${input.architectureAvailability}). Proceed without assuming charter rulings and note the absence if it limits the review.`,
+      `No project architecture context was available for this review (availability: ${projectContractArchitectureAvailability(input.contracts)}). Proceed without assuming charter rulings and note the absence if it limits the review.`,
     );
 
   return promptSections(
@@ -82,7 +83,8 @@ export function projectReviewPrompt({
       : section("Additional context", normalized.context),
     section("Review family guidance", PROJECT_REVIEW_FAMILY_GUIDANCE[normalized.family]),
     architectureSection,
-    input.verificationSection,
+    input.contracts.sections.verification,
+    input.contracts.sections.surface,
     section("Real-surface validation", observationGuidance("reviewer")),
     input.evidenceDigest,
     input.projectFlowsDigest,

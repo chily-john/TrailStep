@@ -29,8 +29,7 @@ import { ORCHESTRATOR_EVIDENCE_STATE_KEY } from "./evidence.js";
 import { ORCHESTRATOR_FAILURE_CODES, ORCHESTRATOR_STATE_KEYS } from "./schema.js";
 import {
   executeOrchestratorVerification,
-  readResolvedSurfaceContract,
-  readResolvedVerificationContract,
+  readResolvedProjectContracts,
 } from "./verification-step.js";
 
 async function exists(path: string): Promise<boolean> {
@@ -57,290 +56,252 @@ afterEach(async () => {
   }
 });
 
-describe("readResolvedVerificationContract", () => {
-  it("resolves and persists the contract and rendered section live", async () => {
-    const projectDirectory = await mkdtemp(join(tmpdir(), "trailstep-verification-step-"));
-    createdDirectories.push(projectDirectory);
-    await mkdir(join(projectDirectory, ".mountain"), { recursive: true });
-    await writeFile(
-      join(projectDirectory, ".mountain", "verification.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        commands: {
-          edit: "pnpm lint",
-          focusedTests: "pnpm test",
-          fullGate: "pnpm verify",
-          realSurface: "pnpm build",
-          generatedSync: "pnpm arch:check --check",
-        },
-      }),
-      "utf8",
-    );
-    fake.state.projectCwd = projectDirectory;
+async function writeArchitecture(root: string): Promise<void> {
+  await mkdir(join(root, ".mountain"), { recursive: true });
+  await writeFile(join(root, ".mountain", "README.md"), "# Architecture\n", "utf8");
+  await writeFile(
+    join(root, ".mountain", "charter.md"),
+    [
+      "# Charter",
+      "## Product purpose",
+      "Purpose.",
+      "## Important non-goals",
+      "Non-goals.",
+      "## Critical product guarantees",
+      "Guarantees.",
+      "## Named replaceable boundaries",
+      "Boundaries.",
+      "## Determinism and durability expectations",
+      "Durability.",
+      "## Credible near-term axes of variation",
+      "Axes.",
+    ].join("\n\n"),
+    "utf8",
+  );
+}
 
-    const result = await readResolvedVerificationContract();
+const VERIFICATION_DOCUMENT = {
+  schemaVersion: 1,
+  commands: {
+    edit: "pnpm lint",
+    focusedTests: "pnpm test",
+    fullGate: "pnpm verify",
+    realSurface: "pnpm build",
+    generatedSync: "pnpm arch:check --check",
+  },
+};
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.contract).toMatchObject({ schemaVersion: 1, source: "file" });
-    expect(result.contract.commands.fullGate).toBe("pnpm verify");
-    expect(result.verification).toContain("## Project verification contract");
-    expect(result.verification).toContain("Source: file (.mountain/verification.json)");
-    expect(result.verification).toContain("- fullGate: `pnpm verify`");
-    expect(fake.store.get(ORCHESTRATOR_STATE_KEYS.verificationContract)).toEqual(result.contract);
-    expect(fake.store.get(ORCHESTRATOR_STATE_KEYS.verificationSection)).toBe(result.verification);
-  });
-
-  it("replays the persisted contract and section instead of re-reading the project", async () => {
-    const persistedContract = {
-      schemaVersion: 1 as const,
-      source: "file" as const,
-      commands: {
-        edit: "pnpm lint",
-        focusedTests: "pnpm test",
-        fullGate: "pnpm verify",
-        realSurface: "pnpm build",
-        generatedSync: "pnpm arch:check --check",
-      },
-    };
-    const persistedSection =
-      "## Project verification contract\n\nSource: file (.mountain/verification.json)\n- edit: `pnpm persisted`";
-    fake.store.set(ORCHESTRATOR_STATE_KEYS.verificationContract, persistedContract);
-    fake.store.set(ORCHESTRATOR_STATE_KEYS.verificationSection, persistedSection);
-    fake.state.isReplayingCompletedStep = true;
-    fake.state.projectCwd = join(tmpdir(), "trailstep-verification-step-missing-directory");
-
-    const result = await readResolvedVerificationContract();
-
-    expect(result).toEqual({
-      ok: true,
-      contract: persistedContract,
-      verification: persistedSection,
-    });
-  });
-
-  it("fails closed with verification_contract_state_invalid for a corrupt persisted contract on replay", async () => {
-    fake.store.set(ORCHESTRATOR_STATE_KEYS.verificationContract, {
-      schemaVersion: 1,
-      source: "file",
-      commands: { edit: "pnpm lint" },
-    });
-    fake.store.set(
-      ORCHESTRATOR_STATE_KEYS.verificationSection,
-      "## Project verification contract\n\nSource: file (.mountain/verification.json)",
-    );
-    fake.state.isReplayingCompletedStep = true;
-
-    const missingCommands = await readResolvedVerificationContract();
-    expect(missingCommands.ok).toBe(false);
-    if (!missingCommands.ok) {
-      expect(missingCommands.failure.code).toBe("verification_contract_state_invalid");
-      expect(missingCommands.failure.details).toMatchObject({
-        stepId: "load-charter",
-        reason: "missing_required_key",
-        field: "commands",
-      });
-    }
-
-    fake.store.set(ORCHESTRATOR_STATE_KEYS.verificationContract, {
-      schemaVersion: 1,
-      source: "file",
-      commands: {
-        edit: "pnpm lint",
-        focusedTests: "pnpm test",
-        fullGate: "pnpm verify",
-        realSurface: "pnpm build",
-        generatedSync: "pnpm arch:check --check",
-      },
-      unknown: true,
-    });
-    const unknownField = await readResolvedVerificationContract();
-    expect(unknownField.ok).toBe(false);
-    if (!unknownField.ok) {
-      expect(unknownField.failure.code).toBe("verification_contract_state_invalid");
-      expect(unknownField.failure.details).toMatchObject({
-        stepId: "load-charter",
-        reason: "unknown_field",
-        field: "unknown",
-      });
-    }
-  });
-
-  it("fails typed with verification_contract_state_missing and missingKeys when persisted state is absent on replay", async () => {
-    fake.state.isReplayingCompletedStep = true;
-
-    const missingBoth = await readResolvedVerificationContract();
-    expect(missingBoth.ok).toBe(false);
-    if (!missingBoth.ok) {
-      expect(missingBoth.failure.code).toBe("verification_contract_state_missing");
-      expect(missingBoth.failure.details).toMatchObject({
-        stepId: "load-charter",
-        missingKeys: [
-          ORCHESTRATOR_STATE_KEYS.verificationContract,
-          ORCHESTRATOR_STATE_KEYS.verificationSection,
-        ],
-      });
-    }
-
-    fake.store.set(ORCHESTRATOR_STATE_KEYS.verificationContract, {
-      schemaVersion: 1,
-      source: "none",
-      commands: {},
-    });
-    const missingSection = await readResolvedVerificationContract();
-    expect(missingSection.ok).toBe(false);
-    if (!missingSection.ok) {
-      expect(missingSection.failure.code).toBe("verification_contract_state_missing");
-      expect(missingSection.failure.details).toMatchObject({
-        stepId: "load-charter",
-        missingKeys: [ORCHESTRATOR_STATE_KEYS.verificationSection],
-      });
-    }
-  });
-});
-
-describe("readResolvedSurfaceContract", () => {
-  const surfaceContract = {
-    schemaVersion: 1,
-    surfaces: {
-      cli: {
-        kind: "cli",
-        cwd: ".",
-        drive: [{ id: "play", command: ["node", "drive.cjs"] }],
-      },
+const SURFACE_DOCUMENT = {
+  schemaVersion: 1,
+  surfaces: {
+    cli: {
+      kind: "cli",
+      cwd: ".",
+      drive: [{ id: "play", command: ["node", "drive.cjs"] }],
     },
-  };
+  },
+};
 
-  it("resolves and persists a present surface contract and renders its section", async () => {
-    const projectDirectory = await mkdtemp(join(tmpdir(), "trailstep-surface-step-"));
+async function writeVerification(
+  root: string,
+  value: unknown = VERIFICATION_DOCUMENT,
+): Promise<void> {
+  await mkdir(join(root, ".mountain"), { recursive: true });
+  await writeFile(
+    join(root, ".mountain", "verification.json"),
+    typeof value === "string" ? value : JSON.stringify(value),
+    "utf8",
+  );
+}
+
+async function writeSurface(root: string, value: unknown = SURFACE_DOCUMENT): Promise<void> {
+  await mkdir(join(root, ".mountain"), { recursive: true });
+  await writeFile(
+    join(root, ".mountain", "validation.json"),
+    typeof value === "string" ? value : JSON.stringify(value),
+    "utf8",
+  );
+}
+
+describe("readResolvedProjectContracts", () => {
+  it("resolves and persists one orchestrator project-contracts snapshot with rendered sections", async () => {
+    const projectDirectory = await mkdtemp(join(tmpdir(), "trailstep-project-contracts-step-"));
     createdDirectories.push(projectDirectory);
-    await mkdir(join(projectDirectory, ".mountain"), { recursive: true });
-    await writeFile(
-      join(projectDirectory, ".mountain", "validation.json"),
-      JSON.stringify(surfaceContract),
-      "utf8",
-    );
+    await writeArchitecture(projectDirectory);
+    await writeVerification(projectDirectory);
+    await writeSurface(projectDirectory);
     fake.state.projectCwd = projectDirectory;
 
-    const result = await readResolvedSurfaceContract();
+    const result = await readResolvedProjectContracts();
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.present).toBe(true);
-    expect(result.contract?.surfaces.cli?.kind).toBe("cli");
-    expect(result.section).toContain("## Project surface contract");
-    expect(result.section).toContain("Source: .mountain/validation.json");
-    expect(result.section).toContain("### Surface `cli` (cli)");
-    expect(fake.store.get(ORCHESTRATOR_STATE_KEYS.validationContract)).toEqual({
-      ok: true,
-      present: true,
-      contract: surfaceContract,
-    });
-    expect(fake.store.get(ORCHESTRATOR_STATE_KEYS.validationSection)).toBe(result.section);
-  });
-
-  it("resolves a missing surface contract as absent and persists the no-surfaces notice", async () => {
-    const projectDirectory = await mkdtemp(join(tmpdir(), "trailstep-surface-missing-"));
-    createdDirectories.push(projectDirectory);
-    fake.state.projectCwd = projectDirectory;
-
-    const result = await readResolvedSurfaceContract();
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.present).toBe(false);
-    expect(result.contract).toBeUndefined();
-    expect(result.section).toContain("## Project surface contract");
-    expect(result.section).toContain("Source: none");
-    expect(fake.store.get(ORCHESTRATOR_STATE_KEYS.validationContract)).toEqual({
-      ok: true,
-      present: false,
-    });
-  });
-
-  it("fails closed with the typed loader failure for a malformed surface contract", async () => {
-    const projectDirectory = await mkdtemp(join(tmpdir(), "trailstep-surface-malformed-"));
-    createdDirectories.push(projectDirectory);
-    await mkdir(join(projectDirectory, ".mountain"), { recursive: true });
-    await writeFile(join(projectDirectory, ".mountain", "validation.json"), "{ not json", "utf8");
-    fake.state.projectCwd = projectDirectory;
-
-    const result = await readResolvedSurfaceContract();
-
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.failure.code).toBe("surface_contract_invalid");
-      expect(result.failure.details).toMatchObject({
-        path: ".mountain/validation.json",
-        stepId: "load-charter",
-        reason: "malformed_json",
-      });
-    }
-    expect(fake.store.has(ORCHESTRATOR_STATE_KEYS.validationContract)).toBe(false);
-  });
-
-  it("replays the persisted surface contract and section without re-reading the project", async () => {
-    const persistedResolution = {
-      ok: true as const,
-      present: true as const,
-      contract: surfaceContract,
+    const persisted = fake.store.get(ORCHESTRATOR_STATE_KEYS.projectContracts) as {
+      schemaVersion: number;
+      consumer: string;
+      snapshot: {
+        architecture: { mode: string };
+        verification: { ok: boolean };
+        surface: { ok: boolean; present: boolean };
+      };
+      sections: { architecture: string; verification: string; surface: string };
     };
-    const persistedSection =
-      "## Project surface contract\n\nSource: .mountain/validation.json\n\n### Surface `persisted` (cli)";
-    fake.store.set(ORCHESTRATOR_STATE_KEYS.validationContract, persistedResolution);
-    fake.store.set(ORCHESTRATOR_STATE_KEYS.validationSection, persistedSection);
-    fake.state.isReplayingCompletedStep = true;
-    fake.state.projectCwd = join(tmpdir(), "trailstep-surface-step-missing-directory");
-
-    const result = await readResolvedSurfaceContract();
-
-    expect(result).toEqual({
-      ok: true,
-      present: true,
-      contract: surfaceContract,
-      section: persistedSection,
-    });
+    expect(persisted).toEqual(result.state);
+    expect(persisted).toMatchObject({ schemaVersion: 1, consumer: "orchestrator" });
+    expect(persisted.snapshot.architecture.mode).toBe("required");
+    expect(persisted.snapshot.verification.ok).toBe(true);
+    expect(persisted.snapshot.surface).toMatchObject({ ok: true, present: true });
+    expect(persisted.sections.architecture).toContain("## Project architecture");
+    expect(persisted.sections.verification).toContain("Source: file (.mountain/verification.json)");
+    expect(persisted.sections.verification).toContain("- fullGate: `pnpm verify`");
+    expect(persisted.sections.surface).toContain("### Surface `cli` (cli)");
   });
 
-  it("fails closed with state_invalid for corrupt persisted surface resolution on replay", async () => {
-    fake.store.set(ORCHESTRATOR_STATE_KEYS.validationContract, {
+  it("fails closed on malformed verification and surface contracts without persisting a snapshot", async () => {
+    const verificationRoot = await mkdtemp(join(tmpdir(), "trailstep-project-contracts-bad-v-"));
+    createdDirectories.push(verificationRoot);
+    await writeArchitecture(verificationRoot);
+    await writeVerification(verificationRoot, "{ not json");
+    fake.state.projectCwd = verificationRoot;
+
+    const verificationResult = await readResolvedProjectContracts();
+    expect(verificationResult).toMatchObject({
+      ok: false,
+      failure: {
+        code: "verification_contract_invalid",
+        details: { stepId: "load-charter" },
+      },
+    });
+    expect(fake.store.has(ORCHESTRATOR_STATE_KEYS.projectContracts)).toBe(false);
+
+    const surfaceRoot = await mkdtemp(join(tmpdir(), "trailstep-project-contracts-bad-s-"));
+    createdDirectories.push(surfaceRoot);
+    await writeArchitecture(surfaceRoot);
+    await writeVerification(surfaceRoot);
+    await writeSurface(surfaceRoot, "{ not json");
+    fake.state.projectCwd = surfaceRoot;
+
+    const surfaceResult = await readResolvedProjectContracts();
+    expect(surfaceResult).toMatchObject({
+      ok: false,
+      failure: {
+        code: "surface_contract_invalid",
+        details: { path: ".mountain/validation.json", stepId: "load-charter" },
+      },
+    });
+    expect(fake.store.has(ORCHESTRATOR_STATE_KEYS.projectContracts)).toBe(false);
+  });
+
+  it("replays the persisted snapshot without re-reading the project", async () => {
+    const projectDirectory = await mkdtemp(join(tmpdir(), "trailstep-project-contracts-replay-"));
+    createdDirectories.push(projectDirectory);
+    await writeArchitecture(projectDirectory);
+    await writeVerification(projectDirectory);
+    await writeSurface(projectDirectory);
+    fake.state.projectCwd = projectDirectory;
+    const live = await readResolvedProjectContracts();
+    expect(live.ok).toBe(true);
+    if (!live.ok) return;
+
+    await rm(join(projectDirectory, ".mountain"), { recursive: true, force: true });
+    fake.state.isReplayingCompletedStep = true;
+    fake.state.projectCwd = join(tmpdir(), "trailstep-project-contracts-missing-dir");
+
+    const replayed = await readResolvedProjectContracts();
+    expect(replayed).toEqual(live);
+  });
+
+  it("fails closed with project_contracts_state_invalid for corrupt persisted state on replay", async () => {
+    const projectDirectory = await mkdtemp(join(tmpdir(), "trailstep-project-contracts-corrupt-"));
+    createdDirectories.push(projectDirectory);
+    await writeArchitecture(projectDirectory);
+    await writeVerification(projectDirectory);
+    await writeSurface(projectDirectory);
+    fake.state.projectCwd = projectDirectory;
+    const live = await readResolvedProjectContracts();
+    expect(live.ok).toBe(true);
+    if (!live.ok) return;
+
+    const corrupt = structuredClone(live.state) as {
+      snapshot: Record<string, unknown>;
+    };
+    corrupt.snapshot.surface = {
       ok: true,
       present: true,
       contract: { schemaVersion: 1, surfaces: {} },
-    });
-    fake.store.set(
-      ORCHESTRATOR_STATE_KEYS.validationSection,
-      "## Project surface contract\n\nSource: .mountain/validation.json",
-    );
+    };
+    fake.store.set(ORCHESTRATOR_STATE_KEYS.projectContracts, corrupt);
     fake.state.isReplayingCompletedStep = true;
 
-    const result = await readResolvedSurfaceContract();
+    const result = await readResolvedProjectContracts();
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.failure.code).toBe("surface_contract_state_invalid");
+      expect(result.failure.code).toBe("project_contracts_state_invalid");
       expect(result.failure.details).toMatchObject({
         stepId: "load-charter",
         reason: "empty_object",
-        field: "contract.surfaces",
       });
     }
   });
 
-  it("fails typed with state_missing and missingKeys when persisted surface state is absent on replay", async () => {
+  it("fails typed with project_contracts_state_missing when persisted state is absent on replay", async () => {
     fake.state.isReplayingCompletedStep = true;
 
-    const result = await readResolvedSurfaceContract();
+    const result = await readResolvedProjectContracts();
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.failure.code).toBe("surface_contract_state_missing");
+      expect(result.failure.code).toBe("project_contracts_state_missing");
       expect(result.failure.details).toMatchObject({
         stepId: "load-charter",
-        missingKeys: [
-          ORCHESTRATOR_STATE_KEYS.validationContract,
-          ORCHESTRATOR_STATE_KEYS.validationSection,
-        ],
+        missingKeys: [ORCHESTRATOR_STATE_KEYS.projectContracts],
+      });
+    }
+  });
+
+  it("preserves architecture ref incompleteness failures from persisted snapshot state", async () => {
+    const projectDirectory = await mkdtemp(join(tmpdir(), "trailstep-project-contracts-refs-"));
+    createdDirectories.push(projectDirectory);
+    await writeArchitecture(projectDirectory);
+    await writeVerification(projectDirectory);
+    fake.state.projectCwd = projectDirectory;
+    const live = await readResolvedProjectContracts();
+    expect(live.ok).toBe(true);
+    if (!live.ok) return;
+
+    const missingFromLoad = structuredClone(live.state) as unknown as {
+      snapshot: { architecture: { refs: string[] } };
+    };
+    missingFromLoad.snapshot.architecture.refs =
+      missingFromLoad.snapshot.architecture.refs.slice(1);
+    fake.store.set(ORCHESTRATOR_STATE_KEYS.projectContracts, missingFromLoad);
+    fake.state.isReplayingCompletedStep = true;
+    const loadResult = await readResolvedProjectContracts();
+    expect(loadResult.ok).toBe(false);
+    if (!loadResult.ok) {
+      expect(loadResult.failure.code).toBe("architecture_context_incomplete");
+      expect(loadResult.failure.details).toMatchObject({
+        stepId: "load-charter",
+        missingFromLoad: ["charter#product-purpose"],
+      });
+    }
+
+    const missingFromContext = structuredClone(live.state) as unknown as {
+      snapshot: {
+        architecture: { resolution: { context: { refs: { ref: string }[] } } };
+      };
+    };
+    missingFromContext.snapshot.architecture.resolution.context.refs =
+      missingFromContext.snapshot.architecture.resolution.context.refs.filter(
+        (entry) => entry.ref !== "charter#product-purpose",
+      );
+    fake.store.set(ORCHESTRATOR_STATE_KEYS.projectContracts, missingFromContext);
+    const contextResult = await readResolvedProjectContracts();
+    expect(contextResult.ok).toBe(false);
+    if (!contextResult.ok) {
+      expect(contextResult.failure.code).toBe("architecture_context_incomplete");
+      expect(contextResult.failure.details).toMatchObject({
+        stepId: "load-charter",
+        missingFromContext: ["charter#product-purpose"],
       });
     }
   });

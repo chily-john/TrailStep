@@ -197,15 +197,31 @@ describe("projectReview output schemas reuse the shared finding and coverage sha
 });
 
 describe("persisted prepared review validation", () => {
+  const contracts = {
+    schemaVersion: 1 as const,
+    consumer: "projectReview" as const,
+    snapshot: {
+      schemaVersion: 1 as const,
+      consumer: "projectReview" as const,
+      architecture: { mode: "optional" as const, context: { availability: "absent" as const } },
+      verification: {
+        ok: true as const,
+        contract: { schemaVersion: 1 as const, source: "none" as const, commands: {} },
+      },
+      surface: { ok: true as const, present: false as const },
+    },
+    sections: {
+      verification: "## Project verification contract\n\nSource: file",
+      surface: "## Project surface contract\n\nSource: none",
+    },
+  };
   const prepared = {
     input: {
       family: "security",
       scope: "Review the package.",
       maxFindings: 10,
     },
-    architectureAvailability: "absent",
-    verificationAvailability: "present",
-    verificationSection: "## Project verification contract\n\nSource: file",
+    contracts,
   };
 
   it("accepts a valid prepared context and rejects missing or corrupt fields", () => {
@@ -217,16 +233,14 @@ describe("persisted prepared review validation", () => {
       { ...prepared, input: { ...prepared.input, family: "bad" } },
       { ...prepared, input: { ...prepared.input, scope: "" } },
       { ...prepared, input: { ...prepared.input, maxFindings: 0 } },
-      { ...prepared, architectureAvailability: "sometimes" },
-      { ...prepared, verificationAvailability: "sometimes" },
-      { ...prepared, verificationSection: 42 },
+      { ...prepared, contracts: { ...contracts, extra: true } },
+      { ...prepared, contracts: { ...contracts, consumer: "retro" } },
       { ...prepared, projectFlowStore: "unknown" },
       { ...prepared, extra: true },
       { ...prepared, input: { ...prepared.input, extra: true } },
       { ...prepared, input: { ...prepared.input, paths: ["src/a.ts", 42] } },
       { ...prepared, input: { ...prepared.input, context: 42 } },
       { ...prepared, input: { ...prepared.input, runIds: ["run-1", ""] } },
-      { ...prepared, architectureSection: 42 },
       { ...prepared, evidenceDigest: 42 },
       { ...prepared, evidenceCoverage: { entries: 1, truncated: false, coverage: "mostly" } },
       {
@@ -247,8 +261,23 @@ describe("persisted prepared review validation", () => {
         context: "supporting context",
         runIds: ["run-1"],
       },
-      architectureAvailability: "degraded",
-      architectureSection: "## Project architecture context\n\nDocs",
+      contracts: {
+        ...contracts,
+        snapshot: {
+          ...contracts.snapshot,
+          architecture: {
+            mode: "optional" as const,
+            context: {
+              availability: "degraded" as const,
+              section: "## Project architecture context\n\nDocs",
+            },
+          },
+        },
+        sections: {
+          ...contracts.sections,
+          architecture: "## Project architecture context\n\nDocs",
+        },
+      },
       evidenceDigest: "## Recent review and retro evidence\n\nRun run-1",
       evidenceCoverage: {
         entries: 1,

@@ -14,7 +14,7 @@ import {
   type EvidenceCoverage,
   type EvidenceCoverageLevel,
   evidenceCoverageFromDigest,
-  loadOptionalProjectContext,
+  resolveProjectContracts,
 } from "../../shared/project-context/project-context.js";
 import { loadOptionalProjectFlowStore, type ProjectFlowStoreAvailability } from "../reviews.js";
 import { projectReviewPrompt } from "./prompts.js";
@@ -127,10 +127,15 @@ const prepareReviewStepFactory = step({
     }
 
     const projectDirectory = state.projectCwd ?? state.executionCwd;
-    const context = await loadOptionalProjectContext({
+    const resolvedContracts = await resolveProjectContracts({
+      consumer: "projectReview",
       projectDirectory,
       stepId: "prepare-review",
     });
+    if (!resolvedContracts.ok) {
+      return fail(resolvedContracts.failure);
+    }
+    const contracts = resolvedContracts.state;
 
     let evidenceDigest: string | undefined;
     let evidenceCoverage: EvidenceCoverage | undefined;
@@ -152,12 +157,7 @@ const prepareReviewStepFactory = step({
 
     const prepared: ProjectReviewPromptInput = {
       input: normalized,
-      architectureAvailability: context.architecture.availability,
-      ...(context.architecture.section === undefined
-        ? {}
-        : { architectureSection: context.architecture.section }),
-      verificationAvailability: context.verification.availability,
-      verificationSection: context.verification.section,
+      contracts,
       ...(evidenceDigest === undefined ? {} : { evidenceDigest }),
       ...(evidenceCoverage === undefined ? {} : { evidenceCoverage }),
       ...(runIds === undefined ? {} : { runIds }),

@@ -7,14 +7,11 @@ import {
   state,
   step,
 } from "@trailstep/authoring";
-import { loadOptionalProjectContext } from "../../shared/project-context/project-context.js";
+import { resolveProjectContracts } from "../../shared/project-context/project-context.js";
 import {
   buildValidationPlan,
   executeValidationPlan,
   normalizeValidationInput,
-  type PersistedVerificationResolution,
-  resolveValidationSurfaceContract,
-  resolveValidationVerification,
   type ValidationExecutionResult,
 } from "../../validation/validation.js";
 import {
@@ -27,8 +24,6 @@ import {
   normalizeValidationChecks,
   parseInputResult,
   replayMissingValidationResult,
-  surfaceResolutionSection,
-  validatePersistedImplementationLoopPrepared,
   validationResultPassed,
 } from "./normalize.js";
 import {
@@ -44,6 +39,7 @@ import {
   isValidationExecutionResult,
   readLatestReview,
   readLatestValidationResult,
+  readPrepared,
 } from "./records.js";
 import {
   type FixPromptInput,
@@ -67,43 +63,6 @@ import {
   type ValidateStepInput,
 } from "./schema.js";
 
-async function readPrepared(): Promise<
-  | { readonly ok: true; readonly prepared: ImplementationLoopPrepared }
-  | {
-      readonly ok: false;
-      readonly failure: {
-        readonly code: string;
-        readonly message: string;
-        readonly details?: Readonly<Record<string, unknown>>;
-      };
-    }
-> {
-  const persisted = await globalState.get<unknown>(IMPLEMENTATION_LOOP_STATE_KEYS.prepared);
-  if (persisted === undefined) {
-    return {
-      ok: false,
-      failure: {
-        code: IMPLEMENTATION_LOOP_FAILURE_CODES.stateMissing,
-        message:
-          "Step prepare-loop is replaying a completed run, but its persisted prepared context is missing. Start a fresh run so prepare-loop can rebuild the context.",
-        details: { stepId: "prepare-loop", missingKey: IMPLEMENTATION_LOOP_STATE_KEYS.prepared },
-      },
-    };
-  }
-  const validated = validatePersistedImplementationLoopPrepared(persisted);
-  if (!validated.ok || validated.value === undefined) {
-    return {
-      ok: false,
-      failure: {
-        code: IMPLEMENTATION_LOOP_FAILURE_CODES.stateInvalid,
-        message: `Step prepare-loop has a corrupt persisted prepared context (${validated.reason ?? "invalid"}). Start a fresh run so prepare-loop can rebuild the context.`,
-        details: { stepId: "prepare-loop", reason: validated.reason },
-      },
-    };
-  }
-  return { ok: true, prepared: validated.value };
-}
-
 export function prepareLoopStep(
   input: ImplementationLoopInput,
 ): ReturnType<typeof prepareLoopStepFactory> {
@@ -120,6 +79,17 @@ const prepareLoopStepFactory = step({
       const persisted = await readPrepared();
       if (!persisted.ok) {
         return fail(persisted.failure);
+      }
+      if (persisted.prepared.readiness === "blocked") {
+        return loopDoneStep({
+          status: "blocked",
+          summary: `Implementation blocked: project contracts are not ready. ${persisted.prepared.blockers[0]?.summary ?? "Contract readiness failed."}`,
+          reason: "Project contract readiness blockers prevented planning.",
+          planAttempt: 0,
+          validationRound: 0,
+          fixAttemptsUsed: 0,
+          blockers: persisted.prepared.blockers,
+        });
       }
       return planStep({
         prepared: persisted.prepared,
@@ -140,31 +110,47 @@ const prepareLoopStepFactory = step({
     }
 
     const projectDirectory = state.projectCwd ?? state.executionCwd ?? state.cwd ?? process.cwd();
-    const optional = await loadOptionalProjectContext({
+    const resolved = await resolveProjectContracts({
+      consumer: "implementationLoop",
       projectDirectory,
       stepId: "prepare-loop",
     });
-    const verification: PersistedVerificationResolution = await resolveValidationVerification(
+    if (!resolved.ok) {
+      return fail(resolved.failure);
+    }
+    const validationInput = normalizeValidationInput(
+      {
+        tier: normalized.input.verificationTier,
+        targetCwd: projectDirectory,
+      },
       projectDirectory,
-      "prepare-loop",
     );
-    const surface = await resolveValidationSurfaceContract(projectDirectory, "prepare-loop");
-    const renderedSurface = surfaceResolutionSection(surface);
+    const plan = await buildValidationPlan({
+      input: validationInput,
+      contracts: resolved.state,
+      tmpDir: state.tmpDir,
+      fallbackCwd: projectDirectory,
+    });
+    const readiness = plan.blockers.length > 0 ? "blocked" : "ready";
     const prepared: ImplementationLoopPrepared = {
       input: normalized.input,
       projectDirectory,
-      architectureAvailability: optional.architecture.availability,
-      ...(optional.architecture.section === undefined
-        ? {}
-        : { architectureSection: optional.architecture.section }),
-      verificationAvailability: optional.verification.availability,
-      verificationSection: optional.verification.section,
-      surfaceAvailability: renderedSurface.availability,
-      surfaceSection: renderedSurface.section,
-      verification,
-      surface,
+      contracts: resolved.state,
+      readiness,
+      blockers: plan.blockers,
     };
     await globalState.set(IMPLEMENTATION_LOOP_STATE_KEYS.prepared, prepared);
+    if (readiness === "blocked") {
+      return loopDoneStep({
+        status: "blocked",
+        summary: `Implementation blocked: project contracts are not ready for tier "${normalized.input.verificationTier}". ${plan.blockers[0]?.summary ?? "Contract readiness failed."}`,
+        reason: "Project contract readiness blockers prevented planning.",
+        planAttempt: 0,
+        validationRound: 0,
+        fixAttemptsUsed: 0,
+        blockers: plan.blockers,
+      });
+    }
     return planStep({ prepared, planAttempt: 1 });
   });
 
@@ -340,18 +326,16 @@ const validateStep: StepFactory<ValidateStepInput, ValidateStepInput> = step({
       );
       const plan = await buildValidationPlan({
         input: normalized,
-        verification: input.prepared.verification,
-        surface: input.prepared.surface,
+        contracts: input.prepared.contracts,
         tmpDir: state.tmpDir,
         fallbackCwd: input.prepared.projectDirectory,
       });
-      const verificationContract = input.prepared.verification.ok
-        ? input.prepared.verification.contract
+      const snapshot = input.prepared.contracts.snapshot;
+      const verificationContract = snapshot.verification.ok
+        ? snapshot.verification.contract
         : { schemaVersion: 1 as const, source: "none" as const, commands: {} };
       const surfaceContract =
-        input.prepared.surface.ok && input.prepared.surface.present
-          ? input.prepared.surface.contract
-          : undefined;
+        snapshot.surface.ok && snapshot.surface.present ? snapshot.surface.contract : undefined;
       const executed = await executeValidationPlan({
         plan,
         verification: verificationContract,

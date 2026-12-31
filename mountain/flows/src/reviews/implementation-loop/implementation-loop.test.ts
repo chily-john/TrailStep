@@ -98,6 +98,11 @@ function visitedStepIds(result: {
     .map((event) => String(event.stepId));
 }
 
+function outputStepId(outputFile: string): string | undefined {
+  const match = outputFile.match(/\/steps\/\d+-([^/]+)\//);
+  return match?.[1];
+}
+
 async function replayWithGlobalStateEdit(options: {
   readonly name: string;
   readonly fullGate: string;
@@ -108,33 +113,28 @@ async function replayWithGlobalStateEdit(options: {
   const cwd = tmpProject(options.name);
   await writeVerificationContract(cwd, options.fullGate);
   await options.setup?.(cwd);
-  let savedState: string | undefined;
+  const passing = createRunner(passingScripts(), cwd);
+  const runName = `${options.name}-initial`;
   const failed = await runWorkflow({
     workflow: implementationLoop,
     input: options.input,
-    runName: `${options.name}-initial`,
+    runName,
     cwd,
     trailstepConfig: baseConfig,
-    workingAgentProcessRunner: createRunner(passingScripts(), cwd).runner,
-    eventSink: async (event) => {
-      if (event.type !== "step.completed" || event.stepId !== "validate") return;
-      const runDir = join(cwd, ".trailstep", "runs", event.runId);
-      const statePath = join(runDir, "state.json");
-      savedState = await readFile(statePath, "utf8");
-      const globalStatePath = join(runDir, "global-state.json");
-      const globalState = JSON.parse(await readFile(globalStatePath, "utf8")) as JsonObject;
-      await options.edit(globalState, runDir);
-      await writeFile(globalStatePath, `${JSON.stringify(globalState, null, 2)}\n`, "utf8");
-      await rm(statePath, { force: true });
-      await mkdir(statePath, { recursive: true });
+    workingAgentProcessRunner: async (request) => {
+      if (outputStepId(request.outputFile) === "review") {
+        throw new Error("sabotage after validate");
+      }
+      return await passing.runner(request);
     },
   });
   expect(failed.status, `${options.name} initial run must fail after validate`).toBe("failure");
   if (failed.status !== "failure") throw new Error("initial run did not fail");
-  if (savedState === undefined) throw new Error("validate step never completed");
-  const statePath = join(failed.runDir, "state.json");
-  await rm(statePath, { recursive: true, force: true });
-  await writeFile(statePath, savedState, "utf8");
+  const runDir = join(cwd, ".trailstep", "runs", runName);
+  const globalStatePath = join(runDir, "global-state.json");
+  const globalState = JSON.parse(await readFile(globalStatePath, "utf8")) as JsonObject;
+  await options.edit(globalState, runDir);
+  await writeFile(globalStatePath, `${JSON.stringify(globalState, null, 2)}\n`, "utf8");
   await rm(join(cwd, ".mountain"), { recursive: true, force: true });
   return await runWorkflow({
     workflow: implementationLoop,
@@ -504,29 +504,22 @@ describe("implementationLoop workflow", () => {
     await writeVerificationContract(cwd, "node -e \"console.log('PERSISTED_VALIDATION')\"");
     const first = createRunner(passingScripts(), cwd);
 
-    let savedState: string | undefined;
+    const runName = "implementation-loop-replay";
     const failed = await runWorkflow({
       workflow: implementationLoop,
       input: { request: "Replay validated work." },
-      runName: "implementation-loop-replay",
+      runName,
       cwd,
       trailstepConfig: baseConfig,
-      workingAgentProcessRunner: first.runner,
-      eventSink: async (event) => {
-        if (event.type !== "step.completed" || event.stepId !== "validate") return;
-        const runDir = join(cwd, ".trailstep", "runs", event.runId);
-        const statePath = join(runDir, "state.json");
-        savedState = await readFile(statePath, "utf8");
-        await rm(statePath, { force: true });
-        await mkdir(statePath, { recursive: true });
+      workingAgentProcessRunner: async (request) => {
+        if (outputStepId(request.outputFile) === "review") {
+          throw new Error("sabotage after validate");
+        }
+        return await first.runner(request);
       },
     });
     expect(failed.status).toBe("failure");
     if (failed.status !== "failure") return;
-    if (savedState === undefined) throw new Error("validate step never completed");
-    const statePath = join(failed.runDir, "state.json");
-    await rm(statePath, { recursive: true, force: true });
-    await writeFile(statePath, savedState, "utf8");
     await rm(join(cwd, ".mountain"), { recursive: true, force: true });
 
     const resumed = await runWorkflow({
@@ -546,33 +539,34 @@ describe("implementationLoop workflow", () => {
 
     const missingCwd = tmpProject("trailstep-implementation-loop-replay-missing-");
     await writeVerificationContract(missingCwd, 'node -e "process.exit(0)"');
-    let savedMissingState: string | undefined;
+    const missingRunName = "implementation-loop-replay-missing";
+    const missingPassing = createRunner(passingScripts(), missingCwd);
     const failedMissing = await runWorkflow({
       workflow: implementationLoop,
       input: { request: "Replay missing validation result.", maxFixAttempts: 0 },
-      runName: "implementation-loop-replay-missing",
+      runName: missingRunName,
       cwd: missingCwd,
       trailstepConfig: baseConfig,
-      workingAgentProcessRunner: createRunner(passingScripts(), missingCwd).runner,
-      eventSink: async (event) => {
-        if (event.type !== "step.completed" || event.stepId !== "validate") return;
-        const runDir = join(missingCwd, ".trailstep", "runs", event.runId);
-        const runStatePath = join(runDir, "state.json");
-        savedMissingState = await readFile(runStatePath, "utf8");
-        const globalStatePath = join(runDir, "global-state.json");
-        const globalState = JSON.parse(await readFile(globalStatePath, "utf8")) as JsonObject;
-        delete globalState[IMPLEMENTATION_LOOP_STATE_KEYS.validation(1)];
-        await writeFile(globalStatePath, `${JSON.stringify(globalState, null, 2)}\n`, "utf8");
-        await rm(runStatePath, { force: true });
-        await mkdir(runStatePath, { recursive: true });
+      workingAgentProcessRunner: async (request) => {
+        if (outputStepId(request.outputFile) === "review") {
+          throw new Error("sabotage after validate");
+        }
+        return await missingPassing.runner(request);
       },
     });
     expect(failedMissing.status).toBe("failure");
     if (failedMissing.status !== "failure") return;
-    if (savedMissingState === undefined) throw new Error("validate step never completed");
-    const missingStatePath = join(failedMissing.runDir, "state.json");
-    await rm(missingStatePath, { recursive: true, force: true });
-    await writeFile(missingStatePath, savedMissingState, "utf8");
+    const missingRunDir = join(missingCwd, ".trailstep", "runs", missingRunName);
+    const missingGlobalStatePath = join(missingRunDir, "global-state.json");
+    const missingGlobalState = JSON.parse(
+      await readFile(missingGlobalStatePath, "utf8"),
+    ) as JsonObject;
+    delete missingGlobalState[IMPLEMENTATION_LOOP_STATE_KEYS.validation(1)];
+    await writeFile(
+      missingGlobalStatePath,
+      `${JSON.stringify(missingGlobalState, null, 2)}\n`,
+      "utf8",
+    );
     await rm(join(missingCwd, ".mountain"), { recursive: true, force: true });
 
     const missingResumed = await runWorkflow({
@@ -664,10 +658,12 @@ describe("implementationLoop workflow", () => {
       },
       edit: (globalState) => {
         const prepared = globalState[IMPLEMENTATION_LOOP_STATE_KEYS.prepared] as
-          | { readonly surfaceSection?: unknown }
+          | { readonly contracts?: { readonly sections?: { readonly surface?: unknown } } }
           | undefined;
         persistedSurfaceSection =
-          typeof prepared?.surfaceSection === "string" ? prepared.surfaceSection : "";
+          typeof prepared?.contracts?.sections?.surface === "string"
+            ? prepared.contracts.sections.surface
+            : "";
       },
     });
     expect(persistedSurfaceSection.length).toBeGreaterThan(0);
@@ -677,5 +673,150 @@ describe("implementationLoop workflow", () => {
     expect(resumed.status).toBe("success");
     if (resumed.status !== "success") return;
     expect(resumed.output.status).toBe("completed");
+  });
+
+  it("fails fast on malformed verification, empty contracts, missing tier commands and malformed surfaces without agent calls", async () => {
+    type Scenario = {
+      readonly name: string;
+      readonly input?: Parameters<typeof implementationLoop>[0];
+      readonly setup: (cwd: string) => Promise<void>;
+      readonly expected: string;
+    };
+    const scenarios: readonly Scenario[] = [
+      {
+        name: "trailstep-loop-contract-malformed-verification-",
+        setup: async (cwd) => {
+          await writeAt(cwd, ".mountain/verification.json", "{ not json");
+        },
+        expected: "verification_contract_invalid",
+      },
+      {
+        name: "trailstep-loop-contract-empty-",
+        setup: async () => {},
+        expected: "validation_contract_empty",
+      },
+      {
+        name: "trailstep-loop-contract-missing-tier-",
+        setup: async (cwd) => {
+          await writeAt(
+            cwd,
+            "package.json",
+            JSON.stringify({ name: "fixture", scripts: { lint: "eslint ." } }),
+          );
+        },
+        expected: "validation_command_unavailable",
+      },
+      {
+        name: "trailstep-loop-contract-malformed-surface-",
+        setup: async (cwd) => {
+          await writeVerificationContract(cwd, 'node -e "process.exit(0)"');
+          await writeAt(cwd, ".mountain/validation.json", "{ not json");
+        },
+        expected: "surface_contract_invalid",
+      },
+    ];
+    for (const scenario of scenarios) {
+      const cwd = tmpProject(scenario.name);
+      await scenario.setup(cwd);
+      const canary = join(cwd, "agent-canary.txt");
+      let agentCalled = false;
+      const runner = async () => {
+        agentCalled = true;
+        await writeFile(canary, "called", "utf8");
+        return { exitCode: 0 };
+      };
+      const result = await runWorkflow({
+        workflow: implementationLoop,
+        input: scenario.input ?? { request: "Do the bounded work." },
+        runName: `${scenario.name}run`,
+        cwd,
+        trailstepConfig: baseConfig,
+        workingAgentProcessRunner: runner,
+      });
+      expect(result.status, scenario.name).toBe("success");
+      if (result.status !== "success") continue;
+      expect(result.output.status, scenario.name).toBe("blocked");
+      expect(result.output.checks, scenario.name).toEqual([]);
+      expect(result.output.changedFiles, scenario.name).toEqual([]);
+      const summaries = result.output.findings.map((finding) => finding.summary).join("\n");
+      expect(summaries, scenario.name).toContain(scenario.expected);
+      expect(visitedStepIds(result), scenario.name).toEqual(["prepare-loop", "done"]);
+      expect(
+        result.events.some(
+          (event) =>
+            event.type === "step.started" &&
+            (event.stepId === "plan" || event.stepId === "implement" || event.stepId === "fix"),
+        ),
+        scenario.name,
+      ).toBe(false);
+      expect(agentCalled, scenario.name).toBe(false);
+      expect(existsSync(canary), scenario.name).toBe(false);
+    }
+  });
+
+  it("replays a blocked prepare-loop directly to blocked done without re-reading disk or calling agents", async () => {
+    const cwd = tmpProject("trailstep-loop-contract-replay-blocked-");
+    await writeAt(cwd, ".mountain/verification.json", "{ not json");
+    let agentCalled = false;
+    const failed = await runWorkflow({
+      workflow: implementationLoop,
+      input: { request: "Replay blocked prepare." },
+      runName: "implementation-loop-blocked-prepare-initial",
+      cwd,
+      trailstepConfig: baseConfig,
+      workingAgentProcessRunner: async () => {
+        agentCalled = true;
+        return { exitCode: 0 };
+      },
+      eventSink: async (event) => {
+        if (event.type !== "step.completed" || event.stepId !== "prepare-loop") return;
+        const runDir = join(cwd, ".trailstep", "runs", event.runId);
+        const statePath = join(runDir, "state.json");
+        await rm(statePath, { force: true });
+        await mkdir(statePath, { recursive: true });
+      },
+    });
+    expect(failed.status).toBe("failure");
+    if (failed.status !== "failure") return;
+    await rm(join(failed.runDir, "state.json"), { recursive: true, force: true });
+    await rm(join(cwd, ".mountain"), { recursive: true, force: true });
+    await writeAt(
+      cwd,
+      ".mountain/verification.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        commands: {
+          edit: 'node -e "process.exit(0)"',
+          focusedTests: 'node -e "process.exit(0)"',
+          fullGate: 'node -e "process.exit(0)"',
+          realSurface: 'node -e "process.exit(0)"',
+          generatedSync: 'node -e "process.exit(0)"',
+        },
+      }),
+    );
+
+    const resumed = await runWorkflow({
+      workflow: implementationLoop,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+      trailstepConfig: baseConfig,
+      workingAgentProcessRunner: async () => {
+        agentCalled = true;
+        return { exitCode: 0 };
+      },
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") return;
+    expect(resumed.output.status).toBe("blocked");
+    const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
+    expect(summaries).toContain("verification_contract_invalid");
+    expect(agentCalled).toBe(false);
+    expect(
+      resumed.events.some(
+        (event) =>
+          event.type === "step.started" &&
+          (event.stepId === "plan" || event.stepId === "implement" || event.stepId === "fix"),
+      ),
+    ).toBe(false);
   });
 });

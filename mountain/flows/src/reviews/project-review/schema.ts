@@ -7,8 +7,8 @@ import {
 import {
   type EvidenceCoverage,
   evidenceCoverageJsonSchema,
-  type OptionalContextAvailability,
-  PROJECT_CONTEXT_LIMITS,
+  type PersistedProjectContractState,
+  validatePersistedProjectContractState,
 } from "../../shared/project-context/project-context.js";
 import {
   PROJECT_FLOW_STORE_LIMITS,
@@ -41,8 +41,6 @@ export const PROJECT_REVIEW_LIMITS = {
   maxSummaryLength: 2_000,
   maxEvidenceDigestLength: 12_000,
 } as const;
-
-const MAX_PERSISTED_SECTION_LENGTH = PROJECT_CONTEXT_LIMITS.maxTotalCharacters + 8_000;
 
 const evidenceCoverageShape = jsonSchema<EvidenceCoverage>(evidenceCoverageJsonSchema);
 
@@ -175,10 +173,7 @@ export const projectReviewOutput = jsonSchema<ProjectReviewOutput>({
 /** Prepared, JSON-serializable prompt input persisted in `globalState`. */
 export interface ProjectReviewPromptInput extends Record<string, unknown> {
   readonly input: NormalizedProjectReviewInput;
-  readonly architectureAvailability: OptionalContextAvailability;
-  readonly architectureSection?: string;
-  readonly verificationAvailability: OptionalContextAvailability;
-  readonly verificationSection: string;
+  readonly contracts: PersistedProjectContractState;
   readonly evidenceDigest?: string;
   readonly evidenceCoverage?: EvidenceCoverage;
   readonly runIds?: readonly string[];
@@ -246,18 +241,9 @@ function boundedOptionalText(value: string | undefined, maxLength: number): stri
   return trimmed.length > maxLength ? trimmed.slice(0, maxLength) : trimmed;
 }
 
-const OPTIONAL_CONTEXT_AVAILABILITIES: ReadonlySet<string> = new Set([
-  "present",
-  "absent",
-  "degraded",
-]);
-
 const PREPARED_KEYS: ReadonlySet<string> = new Set([
   "input",
-  "architectureAvailability",
-  "architectureSection",
-  "verificationAvailability",
-  "verificationSection",
+  "contracts",
   "evidenceDigest",
   "evidenceCoverage",
   "runIds",
@@ -367,29 +353,13 @@ export function validatePersistedProjectReviewPrepared(
   ) {
     return { ok: false, reason: "input.runIds is invalid" };
   }
-  if (
-    typeof value.architectureAvailability !== "string" ||
-    !OPTIONAL_CONTEXT_AVAILABILITIES.has(value.architectureAvailability)
-  ) {
-    return { ok: false, reason: "architectureAvailability is invalid" };
-  }
-  if (
-    value.architectureSection !== undefined &&
-    !isNonEmptyBoundedString(value.architectureSection, MAX_PERSISTED_SECTION_LENGTH)
-  ) {
-    return { ok: false, reason: "architectureSection is invalid" };
-  }
-  if (
-    typeof value.verificationAvailability !== "string" ||
-    !OPTIONAL_CONTEXT_AVAILABILITIES.has(value.verificationAvailability)
-  ) {
-    return { ok: false, reason: "verificationAvailability is invalid" };
-  }
-  if (
-    typeof value.verificationSection !== "string" ||
-    !isNonEmptyBoundedString(value.verificationSection, MAX_PERSISTED_SECTION_LENGTH)
-  ) {
-    return { ok: false, reason: "verificationSection is invalid" };
+  const validatedContracts = validatePersistedProjectContractState(
+    value.contracts,
+    "projectReview",
+    "prepare-review",
+  );
+  if (!validatedContracts.ok) {
+    return { ok: false, reason: "contracts state is invalid" };
   }
   if (
     value.evidenceDigest !== undefined &&

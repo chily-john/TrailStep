@@ -179,10 +179,22 @@ describe("projectReview stub-provider workflow", () => {
       await readFile(join(result.runDir, "global-state.json"), "utf8"),
     ) as Record<string, unknown>;
     const prepared = globalState["projectReview.prepared"] as {
-      readonly architectureAvailability: string;
-      readonly verificationAvailability: string;
+      readonly contracts: {
+        readonly snapshot: {
+          readonly architecture: { readonly context: { readonly availability: string } };
+          readonly verification: {
+            readonly ok: boolean;
+            readonly contract: { readonly source: string };
+          };
+          readonly surface: { readonly ok: boolean; readonly present: boolean };
+        };
+      };
     };
-    expect(prepared.architectureAvailability).toBe("absent");
-    expect(prepared.verificationAvailability).toBe("absent");
+    expect(prepared.contracts.snapshot.architecture.context.availability).toBe("absent");
+    expect(prepared.contracts.snapshot.verification).toMatchObject({
+      ok: true,
+      contract: { source: "none" },
+    });
+    expect(prepared.contracts.snapshot.surface).toEqual({ ok: true, present: false });
   });
 });

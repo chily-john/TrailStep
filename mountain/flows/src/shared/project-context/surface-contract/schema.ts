@@ -142,24 +142,6 @@ export function validateSurfaceContractDocument(
   }
 }
 
-export function surfaceContractStateMissingFailure(options: {
-  readonly stepId: string;
-  readonly missingKeys?: readonly string[];
-}): SurfaceContractFailure {
-  const missing = options.missingKeys ?? [];
-  const missingSuffix = missing.length > 0 ? ` Missing persisted keys: ${missing.join(", ")}.` : "";
-  return {
-    code: SURFACE_CONTRACT_FAILURE_CODES.stateMissing,
-    message: `Step "${options.stepId}" requires the surface contract resolution persisted by load-surface-contract, but this run has none.${missingSuffix} Start a fresh run so the surface contract can be resolved.`,
-    details: {
-      stepId: options.stepId,
-      ...(options.missingKeys === undefined ? {} : { missingKeys: options.missingKeys }),
-    },
-    path: SURFACE_CONTRACT_PATH,
-    stepId: options.stepId,
-  };
-}
-
 export function surfaceContractStateInvalidFailure(
   stepId: string,
   reason: string,

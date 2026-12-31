@@ -3,15 +3,51 @@ import { describe, expect, it } from "vitest";
 import { retroPrompt } from "./prompts.js";
 import type { RetroPromptInput } from "./schema.js";
 
+function retroContracts(
+  overrides: {
+    readonly architectureAvailability?: "present" | "absent" | "degraded";
+    readonly architectureSection?: string;
+    readonly verificationSection?: string;
+  } = {},
+): RetroPromptInput["contracts"] {
+  const architectureAvailability = overrides.architectureAvailability ?? "absent";
+  return {
+    schemaVersion: 1,
+    consumer: "retro",
+    snapshot: {
+      schemaVersion: 1,
+      consumer: "retro",
+      architecture: {
+        mode: "optional",
+        context: {
+          availability: architectureAvailability,
+          ...(overrides.architectureSection === undefined
+            ? {}
+            : { section: overrides.architectureSection }),
+        },
+      },
+      verification: {
+        ok: true,
+        contract: { schemaVersion: 1, source: "none", commands: {} },
+      },
+      surface: { ok: true, present: false },
+    },
+    sections: {
+      ...(overrides.architectureSection === undefined
+        ? {}
+        : { architecture: overrides.architectureSection }),
+      verification:
+        overrides.verificationSection ??
+        "## Project verification contract\n\nSource: none (no declaration)\nNo verification commands are available for this project.",
+      surface: "## Project surface contract\n\nSource: none",
+    },
+  };
+}
+
 function preparedInput(overrides: Partial<RetroPromptInput> = {}): RetroPromptInput {
   return {
     input: { limit: 20 },
-    optionalContext: {
-      architectureAvailability: "absent",
-      verificationAvailability: "absent",
-      verificationSection:
-        "## Project verification contract\n\nSource: none (no declaration)\nNo verification commands are available for this project.",
-    },
+    contracts: retroContracts(),
     evidence: {
       digest:
         "## Recent run evidence\n\nCoverage: complete (truncated: no, entries: 0)\nNo runs matched the bounded evidence query.",
@@ -66,12 +102,11 @@ describe("retroPrompt", () => {
           focus: "FOCUS_TOKEN",
           scope: "SCOPE_TOKEN",
         },
-        optionalContext: {
+        contracts: retroContracts({
           architectureAvailability: "present",
           architectureSection: "## Project architecture context\n\nARCH_TOKEN",
-          verificationAvailability: "present",
           verificationSection: "## Project verification contract\n\nVERIFY_TOKEN",
-        },
+        }),
         evidence: {
           digest: "## Recent run evidence\n\nEVIDENCE_TOKEN",
           coverage: { entries: 1, truncated: false, coverage: "complete" },
@@ -97,12 +132,11 @@ describe("retroPrompt", () => {
   it("notes architecture absence explicitly and avoids TrailStep-specific commands", () => {
     const prompt = retroPrompt({
       input: preparedInput({
-        optionalContext: {
+        contracts: retroContracts({
           architectureAvailability: "degraded",
-          verificationAvailability: "absent",
           verificationSection:
             "## Project verification contract\n\nSource: none (no declaration)\nNo verification commands are available for this project.",
-        },
+        }),
       }),
     });
 

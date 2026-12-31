@@ -13,7 +13,7 @@ import {
   type EvidenceCoverage,
   type EvidenceCoverageLevel,
   evidenceCoverageFromDigest,
-  loadOptionalProjectContext,
+  resolveProjectContracts,
 } from "../../shared/project-context/project-context.js";
 import { loadOptionalProjectFlowStore } from "../reviews.js";
 import {
@@ -120,23 +120,20 @@ const prepareEvidenceStepFactory = step({
     }
     const normalized = normalizeRetroInput(input);
     const projectDirectory = state.projectCwd ?? state.executionCwd;
-    const context = await loadOptionalProjectContext({
+    const resolvedContracts = await resolveProjectContracts({
+      consumer: "retro",
       projectDirectory,
       stepId: "prepare-evidence",
     });
+    if (!resolvedContracts.ok) {
+      return fail(resolvedContracts.failure);
+    }
     const evidence = await readBoundedEvidence(projectDirectory, normalized);
     const store = await loadOptionalProjectFlowStore(projectDirectory);
 
     const prepared: RetroPromptInput = {
       input: normalized,
-      optionalContext: {
-        architectureAvailability: context.architecture.availability,
-        ...(context.architecture.section === undefined
-          ? {}
-          : { architectureSection: context.architecture.section }),
-        verificationAvailability: context.verification.availability,
-        verificationSection: context.verification.section,
-      },
+      contracts: resolvedContracts.state,
       evidence: {
         digest: evidence.digest,
         coverage: evidence.coverage,

@@ -12,6 +12,7 @@ export type {
   VerificationCommandKey,
   VerificationContractFailure,
   VerificationContractFailureCode,
+  VerificationContractResolution,
   VerificationContractSource,
 } from "./verification-contract.types.js";
 export {

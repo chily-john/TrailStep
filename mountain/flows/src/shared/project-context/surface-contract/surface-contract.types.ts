@@ -1,4 +1,4 @@
-import type { VerificationContractFailure } from "../../shared/verification-contract/verification-contract.js";
+import type { VerificationContractFailure } from "../../verification-contract/verification-contract.js";
 
 export const SURFACE_CONTRACT_PATH = ".mountain/validation.json";
 export const SURFACE_CONTRACT_SCHEMA_VERSION = 1;

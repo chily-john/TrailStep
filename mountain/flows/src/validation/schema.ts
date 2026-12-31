@@ -10,14 +10,11 @@ import {
 } from "../shared/agent-cell/agent-cell.js";
 import type { CommandCheckClassification } from "../shared/command-checks/command-checks.js";
 import {
-  type ResolvedVerificationContract,
   VERIFICATION_COMMAND_KEYS,
   type VerificationCommandKey,
-  type VerificationContractFailure,
 } from "../shared/verification-contract/verification-contract.js";
 import type { SurfaceCommandRecord, SurfacePlanResult } from "./runner/runner.js";
 import { VALIDATION_LIMITS } from "./runner/runner.js";
-import type { SurfaceContractResolution } from "./surface-contract/surface-contract.js";
 
 export const VALIDATION_TIERS = ["focused", "gate", "surface", "preflight"] as const;
 export type ValidationTier = (typeof VALIDATION_TIERS)[number];
@@ -36,8 +33,7 @@ export const VALIDATION_FAILURE_CODES = {
 
 export const VALIDATION_STATE_KEYS = {
   input: "validation.input",
-  verification: "validation.verification",
-  surface: "validation.surface",
+  contracts: "validation.contracts",
   plan: "validation.plan",
   result: "validation.result",
   output: "validation.output",
@@ -117,12 +113,6 @@ export type ValidationOutput = Omit<SurfacePlanResult, "commands"> & {
 export type PersistedValidationInput =
   | { readonly ok: true; readonly input: NormalizedValidationInput }
   | { readonly ok: false; readonly finding: ValidationFinding };
-
-export type PersistedVerificationResolution =
-  | { readonly ok: true; readonly contract: ResolvedVerificationContract }
-  | { readonly ok: false; readonly failure: VerificationContractFailure };
-
-export type PersistedSurfaceResolution = SurfaceContractResolution;
 
 export interface ValidationPlan extends Record<string, unknown> {
   readonly targetCwd: string;

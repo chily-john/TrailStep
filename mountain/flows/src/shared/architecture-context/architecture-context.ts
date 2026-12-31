@@ -1,6 +1,7 @@
 export type {
   ArchitectureContextFailure,
   ArchitectureRef,
+  ArchitectureResolution,
   ResolvedArchitectureContext,
 } from "./architecture-context.types.js";
 export {

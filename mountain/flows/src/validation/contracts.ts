@@ -1,15 +1,15 @@
 import { resolve } from "node:path";
 import { state } from "@trailstep/authoring";
 import {
-  loadVerificationContract,
-  VERIFICATION_CONTRACT_FAILURE_CODES,
-  validatePersistedVerificationContract,
-} from "../shared/verification-contract/verification-contract.js";
+  type PersistedProjectContractState,
+  type ProjectContractFailure,
+  projectContractStateMissingFailure,
+  resolveProjectContracts,
+  validatePersistedProjectContractState,
+} from "../shared/project-context/project-context.js";
 import { VALIDATION_LIMITS } from "./runner/runner.js";
 import {
-  type PersistedSurfaceResolution,
   type PersistedValidationInput,
-  type PersistedVerificationResolution,
   VALIDATION_FAILURE_CODES,
   VALIDATION_PATH_MAX_LENGTH,
   VALIDATION_STATE_KEYS,
@@ -17,11 +17,6 @@ import {
   type ValidationTier,
   validationFinding,
 } from "./schema.js";
-import {
-  loadSurfaceContract,
-  surfaceContractStateMissingFailure,
-  validatePersistedSurfaceResolution,
-} from "./surface-contract/surface-contract.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -114,86 +109,67 @@ export function normalizeValidationInput(
   };
 }
 
-/**
- * Resolves the verification contract for validation. On completed-step replay
- * it reads only the persisted resolution and never re-reads `.mountain/` or
- * `package.json`; a missing/corrupt persisted value fails closed as a typed
- * blocking resolution.
- */
-export async function resolveValidationVerification(
-  projectDirectory: string,
-  stepId: string,
-): Promise<PersistedVerificationResolution> {
-  if (state.isReplayingCompletedStep) {
-    const persisted = await state.get<unknown>(VALIDATION_STATE_KEYS.verification);
-    if (persisted === undefined) {
-      return {
-        ok: false,
-        failure: {
-          code: VERIFICATION_CONTRACT_FAILURE_CODES.stateMissing,
-          message: `${VALIDATION_FAILURE_CODES.replayStateMissing}: verification contract resolution is missing from durable state (step "${stepId}").`,
-          details: { stepId, missingKeys: [VALIDATION_STATE_KEYS.verification] },
-          path: ".mountain/verification.json",
-          stepId,
-        },
-      };
-    }
-    const record = isPlainObject(persisted) ? persisted : undefined;
-    if (record?.ok === false && isPlainObject(record.failure)) {
-      return persisted as PersistedVerificationResolution;
-    }
-    const validated = validatePersistedVerificationContract(
-      record?.ok === true ? record.contract : persisted,
-      stepId,
-    );
-    if (!validated.ok) {
-      return { ok: false, failure: validated.failure };
-    }
-    return { ok: true, contract: validated.contract };
-  }
-
-  const resolved = await loadVerificationContract({ projectDirectory, stepId });
-  const stored: PersistedVerificationResolution = resolved.ok
-    ? { ok: true, contract: resolved.contract }
-    : { ok: false, failure: resolved.failure };
-  await state.set(VALIDATION_STATE_KEYS.verification, stored);
-  return stored;
-}
+export type ValidationProjectContractsRead =
+  | { readonly ok: true; readonly state: PersistedProjectContractState }
+  | { readonly ok: false; readonly failure: ProjectContractFailure };
 
 /**
- * Loads the optional `.mountain/validation.json` surface contract. A missing
- * contract is `{ ok: true, present: false }`; malformed content fails closed.
- * Replay reads only the persisted resolution.
+ * Reads the single persisted project-contracts state on completed-step replay.
+ * It never re-reads `.mountain/` or `package.json`; a missing key yields
+ * `project_contracts_state_missing` and a corrupt value yields
+ * `project_contracts_state_invalid`, both naming `validation.contracts`.
  */
-export async function readPersistedSurfaceResolution(
+export async function readPersistedValidationProjectContracts(
   stepId: string,
-): Promise<PersistedSurfaceResolution> {
-  const persisted = await state.get<unknown>(VALIDATION_STATE_KEYS.surface);
+): Promise<ValidationProjectContractsRead> {
+  const persisted = await state.get<unknown>(VALIDATION_STATE_KEYS.contracts);
   if (persisted === undefined) {
     return {
       ok: false,
-      failure: surfaceContractStateMissingFailure({
+      failure: projectContractStateMissingFailure({
         stepId,
-        missingKeys: [VALIDATION_STATE_KEYS.surface],
+        missingKeys: [VALIDATION_STATE_KEYS.contracts],
       }),
     };
   }
-  const validated = validatePersistedSurfaceResolution(persisted, stepId);
+  const validated = validatePersistedProjectContractState(persisted, "validation", stepId);
   if (!validated.ok) {
-    return { ok: false, failure: validated.failure };
+    return {
+      ok: false,
+      failure: {
+        ...validated.failure,
+        message: `${validated.failure.message} Persisted key: ${VALIDATION_STATE_KEYS.contracts}.`,
+        details: {
+          ...validated.failure.details,
+          key: VALIDATION_STATE_KEYS.contracts,
+        },
+      },
+    };
   }
-  return validated.resolution;
+  return { ok: true, state: validated.state };
 }
 
-export async function resolveValidationSurfaceContract(
+/**
+ * Resolves the single validation project-contracts snapshot (verification
+ * resolution + optional surface contract) and persists it under
+ * `validation.contracts`. On completed-step replay it reads only that persisted
+ * state.
+ */
+export async function resolveValidationProjectContracts(
   projectDirectory: string,
   stepId: string,
-): Promise<PersistedSurfaceResolution> {
+): Promise<ValidationProjectContractsRead> {
   if (state.isReplayingCompletedStep) {
-    return await readPersistedSurfaceResolution(stepId);
+    return await readPersistedValidationProjectContracts(stepId);
   }
-
-  const resolved = await loadSurfaceContract({ projectDirectory, stepId });
-  await state.set(VALIDATION_STATE_KEYS.surface, resolved);
-  return resolved;
+  const resolved = await resolveProjectContracts({
+    consumer: "validation",
+    projectDirectory,
+    stepId,
+  });
+  if (!resolved.ok) {
+    return { ok: false, failure: resolved.failure };
+  }
+  await state.set(VALIDATION_STATE_KEYS.contracts, resolved.state);
+  return { ok: true, state: resolved.state };
 }

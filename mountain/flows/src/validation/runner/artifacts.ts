@@ -4,7 +4,7 @@ import { join, posix, relative, sep } from "node:path";
 import type {
   SurfaceArtifactExpectation,
   SurfaceArtifactsSpec,
-} from "../surface-contract/surface-contract.js";
+} from "../../shared/project-context/surface-contract/surface-contract.js";
 import type { SurfaceArtifact, SurfaceFinding } from "./validation.types.js";
 
 const MEDIA_TYPES: Readonly<Record<string, string>> = {

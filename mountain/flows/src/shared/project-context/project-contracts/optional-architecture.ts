@@ -2,21 +2,10 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
-  loadVerificationContract,
-  verificationContractSection,
-} from "../verification-contract/verification-contract.js";
-import {
   type OptionalArchitectureContext,
-  type OptionalContextAvailability,
-  type OptionalProjectContext,
-  type OptionalVerificationContext,
-  PROJECT_CONTEXT_LIMITS,
-} from "./project-context.types.js";
-import {
   type OptionalArchitectureDocument,
-  renderDegradedVerificationSection,
-  renderOptionalArchitectureSection,
-} from "./render.js";
+  PROJECT_CONTEXT_LIMITS,
+} from "./project-contracts.types.js";
 
 const ARCHITECTURE_DIRECTORY = ".mountain";
 const README_PATH = "README.md";
@@ -24,29 +13,54 @@ const CHARTER_PATH = "charter.md";
 const OPEN_QUESTIONS_PATH = "open-questions.md";
 const DECISIONS_DIRECTORY = "decisions";
 
-export interface LoadOptionalProjectContextOptions {
-  /** `state.projectCwd`, falling back to `state.executionCwd`; passed in, never read ambiently. */
-  readonly projectDirectory: string | undefined;
-  readonly stepId: string;
+/**
+ * Renders the bounded `## Project architecture context` section from the
+ * published `.mountain/` document set. Provenance headings name each file.
+ */
+export function renderOptionalArchitectureSection(
+  documents: readonly OptionalArchitectureDocument[],
+  notes: readonly string[],
+): string {
+  const parts: string[] = [];
+  for (const document of documents) {
+    parts.push(`### .mountain/${document.relativePath}\n\n${document.content.trim()}`);
+  }
+  if (notes.length > 0) {
+    parts.push(`Notes:\n${notes.map((note) => `- ${note}`).join("\n")}`);
+  }
+  return `## Project architecture context\n\n${parts.join("\n\n")}`;
 }
 
 /**
- * Loads optional `.mountain/` architecture and verification context for a
- * review/retro prompt. Missing `.mountain/` is `absent`; incomplete or malformed
- * data is `degraded` with bounded notes. Never throws and never fails closed —
- * the orchestrator's fail-closed loaders remain the strict path for workflows
- * that require a charter or verification contract.
+ * Explicit degraded verification section used when `.mountain/verification.json`
+ * is malformed, unsupported or unreadable. The optional resolver never throws,
+ * so review/retro can continue and report the gap instead of failing the run.
  */
-export async function loadOptionalProjectContext({
-  projectDirectory,
-  stepId,
-}: LoadOptionalProjectContextOptions): Promise<OptionalProjectContext> {
-  const architecture = await loadOptionalArchitecture(projectDirectory);
-  const verification = await loadOptionalVerification(projectDirectory, stepId);
-  return { architecture, verification };
+export function renderDegradedVerificationSection(options: {
+  readonly code: string;
+  readonly message: string;
+  readonly mode?: "working" | "readonly";
+}): string {
+  const tail =
+    options.mode === "readonly"
+      ? "Read-only context: this review/retro does not run or gate on verification commands. Report the degraded verification data instead of inventing commands."
+      : "This project's verification commands are unavailable for this run. Report the degraded verification data instead of inventing commands.";
+  return [
+    "## Project verification contract",
+    "",
+    "Source: degraded (project verification contract unavailable)",
+    `${options.code}: ${options.message}`,
+    tail,
+  ].join("\n");
 }
 
-async function loadOptionalArchitecture(
+/**
+ * Reads the bounded optional published architecture under `.mountain/`. Missing
+ * `.mountain/` is `absent`; incomplete or malformed data is `degraded` with
+ * bounded notes. Never throws and never fails closed — the orchestrator's
+ * strict architecture loader remains the strict path.
+ */
+export async function loadOptionalArchitecture(
   projectDirectory: string | undefined,
 ): Promise<OptionalArchitectureContext> {
   if (projectDirectory === undefined || projectDirectory.length === 0) {
@@ -187,7 +201,7 @@ async function readDecisionDocuments(
 function finishArchitecture(
   documents: readonly OptionalArchitectureDocument[],
   notes: readonly string[],
-  availability: OptionalContextAvailability,
+  availability: "present" | "degraded",
 ): OptionalArchitectureContext {
   const boundedNotes = notes.slice(0, PROJECT_CONTEXT_LIMITS.maxNotes);
   const section =
@@ -199,39 +213,6 @@ function finishArchitecture(
     ...(section === undefined ? {} : { section }),
     ...(boundedNotes.length === 0 ? {} : { notes: boundedNotes }),
   };
-}
-
-async function loadOptionalVerification(
-  projectDirectory: string | undefined,
-  stepId: string,
-): Promise<OptionalVerificationContext> {
-  try {
-    const resolved = await loadVerificationContract({ projectDirectory, stepId });
-    if (resolved.ok) {
-      const section = verificationContractSection(resolved.contract);
-      return {
-        availability: resolved.contract.source === "none" ? "absent" : "present",
-        contract: resolved.contract,
-        section,
-      };
-    }
-    const message = boundNote(resolved.failure.message);
-    return {
-      availability: "degraded",
-      section: renderDegradedVerificationSection({ code: resolved.failure.code, message }),
-      notes: [boundNote(`${resolved.failure.code}: ${resolved.failure.message}`)],
-    };
-  } catch (error) {
-    const message = boundNote(error instanceof Error ? error.message : String(error));
-    return {
-      availability: "degraded",
-      section: renderDegradedVerificationSection({
-        code: "verification_contract_unavailable",
-        message,
-      }),
-      notes: [boundNote(`verification_contract_unavailable: ${message}`)],
-    };
-  }
 }
 
 type BoundedRead =

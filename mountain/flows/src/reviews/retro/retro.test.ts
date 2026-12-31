@@ -242,12 +242,20 @@ describe("retro stub-provider workflow", () => {
       await readFile(join(result.runDir, "global-state.json"), "utf8"),
     ) as Record<string, unknown>;
     const prepared = globalState["retro.prepared"] as {
-      readonly optionalContext: {
-        readonly architectureAvailability: string;
-        readonly verificationAvailability: string;
+      readonly contracts: {
+        readonly snapshot: {
+          readonly architecture: { readonly context: { readonly availability: string } };
+          readonly verification: {
+            readonly ok: boolean;
+            readonly contract: { readonly source: string };
+          };
+        };
       };
     };
-    expect(prepared.optionalContext.architectureAvailability).toBe("absent");
-    expect(prepared.optionalContext.verificationAvailability).toBe("absent");
+    expect(prepared.contracts.snapshot.architecture.context.availability).toBe("absent");
+    expect(prepared.contracts.snapshot.verification).toMatchObject({
+      ok: true,
+      contract: { source: "none" },
+    });
   });
 });

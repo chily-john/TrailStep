@@ -7,6 +7,7 @@ import {
   runCommandCheck,
   truncateCommandOutput,
 } from "../shared/command-checks/command-checks.js";
+import type { SurfaceContractDocument } from "../shared/project-context/surface-contract/surface-contract.js";
 import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
 import type { SurfaceCommandRecord, SurfaceFinding } from "./runner/runner.js";
 import {
@@ -28,7 +29,6 @@ import {
   type ValidationPlan,
   validationFinding,
 } from "./schema.js";
-import type { SurfaceContractDocument } from "./surface-contract/surface-contract.js";
 
 function clipCommand(command: string): string {
   return command.length <= VALIDATION_CHECK_COMMAND_MAX_LENGTH

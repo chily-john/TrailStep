@@ -1,6 +1,7 @@
 import { list, promptSections, section } from "@trailstep/authoring";
 import type { AgentCellFinding } from "../../shared/agent-cell/agent-cell.js";
 import { observationGuidance } from "../../shared/agent-cell/agent-cell.js";
+import { projectContractArchitectureAvailability } from "../../shared/project-context/project-context.js";
 import type {
   FixPromptInput,
   ImplementationLoopPrepared,
@@ -12,10 +13,10 @@ import type {
 
 function architectureSection(prepared: ImplementationLoopPrepared): string {
   return (
-    prepared.architectureSection ??
+    prepared.contracts.sections.architecture ??
     section(
       "Project architecture context",
-      `No project architecture context was available (availability: ${prepared.architectureAvailability}). Proceed without assuming charter rulings and note the absence if it limits the work.`,
+      `No project architecture context was available (availability: ${projectContractArchitectureAvailability(prepared.contracts)}). Proceed without assuming charter rulings and note the absence if it limits the work.`,
     ) ??
     ""
   );
@@ -34,8 +35,8 @@ function preparedContextSections(
         "If it is absent and the task changes module boundaries, read the target project's `.mountain/README.md` and architecture skill before planning; do not invent conventions.",
       ].join("\n"),
     ),
-    prepared.verificationSection,
-    prepared.surfaceSection,
+    prepared.contracts.sections.verification,
+    prepared.contracts.sections.surface,
     section("Real-surface validation", observationGuidance(observationProfile)),
   ];
 }

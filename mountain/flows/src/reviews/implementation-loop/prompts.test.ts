@@ -21,21 +21,44 @@ const prepared: ImplementationLoopPrepared = {
     maxFixAttempts: 2,
   },
   projectDirectory: "/tmp/project",
-  architectureAvailability: "present",
-  architectureSection: "## Project architecture context\n\nARCH_TOKEN",
-  verificationAvailability: "present",
-  verificationSection: "## Project verification contract\n\nVERIFY_TOKEN",
-  surfaceAvailability: "present",
-  surfaceSection: "## Project surface contract\n\nSURFACE_TOKEN",
-  verification: {
-    ok: true,
-    contract: {
+  contracts: {
+    schemaVersion: 1,
+    consumer: "implementationLoop",
+    snapshot: {
       schemaVersion: 1,
-      source: "file",
-      commands: { fullGate: 'node -e "process.exit(0)"' },
+      consumer: "implementationLoop",
+      architecture: {
+        mode: "optional",
+        context: {
+          availability: "present",
+          section: "## Project architecture context\n\nARCH_TOKEN",
+        },
+      },
+      verification: {
+        ok: true,
+        contract: {
+          schemaVersion: 1,
+          source: "file",
+          commands: { fullGate: 'node -e "process.exit(0)"' },
+        },
+      },
+      surface: {
+        ok: true,
+        present: true,
+        contract: {
+          schemaVersion: 1,
+          surfaces: { cli: { kind: "cli", cwd: "." } },
+        },
+      },
+    },
+    sections: {
+      architecture: "## Project architecture context\n\nARCH_TOKEN",
+      verification: "## Project verification contract\n\nVERIFY_TOKEN",
+      surface: "## Project surface contract\n\nSURFACE_TOKEN",
     },
   },
-  surface: { ok: true, present: false },
+  readiness: "ready",
+  blockers: [],
 };
 
 const plan: ImplementationLoopPlanResult = {
@@ -213,10 +236,17 @@ describe("implementationLoop prompts", () => {
       input: {
         prepared: {
           ...prepared,
-          architectureAvailability: "absent",
-          architectureSection: undefined,
-          surfaceAvailability: "absent",
-          surfaceSection: "## Project surface contract\n\nSource: none",
+          contracts: {
+            ...prepared.contracts,
+            snapshot: {
+              ...prepared.contracts.snapshot,
+              architecture: { mode: "optional", context: { availability: "absent" } },
+            },
+            sections: {
+              verification: prepared.contracts.sections.verification,
+              surface: "## Project surface contract\n\nSource: none",
+            },
+          },
         },
         planAttempt: 1,
       },

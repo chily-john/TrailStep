@@ -805,6 +805,28 @@ describe("declared workflow routing", () => {
     expect(visited).toEqual(workflows.implementationLoop["validation-fix-exhausted"]);
   });
 
+  it("visits exactly the declared implementationLoop contract-blocked step ids in a dry run", async () => {
+    const cwd = tmpProject("trailstep-flows-loop-contract-blocked-");
+    await mkdir(path.join(cwd, ".mountain"), { recursive: true });
+    await writeFile(path.join(cwd, ".mountain", "verification.json"), "{ not json", "utf8");
+    const result = await runWorkflow({
+      workflow: createFlows.implementationLoop,
+      input: { request: "Block before planning on a malformed contract." },
+      cwd,
+      runName: "routing-loop-contract-blocked",
+      trailstepConfig: stubTrailstepConfig,
+      workingAgentProcessRunner: async (request) => {
+        throw new Error(`Unexpected agent request: ${request.outputFile}`);
+      },
+    });
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(result.failure.message);
+    }
+    expect(result.output).toMatchObject({ status: "blocked", checks: [], changedFiles: [] });
+    expect(startedStepIds(result)).toEqual(workflows.implementationLoop["contract-blocked"]);
+  });
+
   it("visits exactly the declared orchestrator verify step ids in a stubbed dry run", async () => {
     const result = await dryRunOrchestratorVerify();
     expect(result.status).toBe("success");

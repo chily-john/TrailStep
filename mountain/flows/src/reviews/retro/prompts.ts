@@ -1,5 +1,6 @@
 import { list, promptSections, section } from "@trailstep/authoring";
 import { observationGuidance } from "../../shared/agent-cell/agent-cell.js";
+import { projectContractArchitectureAvailability } from "../../shared/project-context/project-context.js";
 import {
   RETRO_OBSERVATION_CATEGORIES,
   RETRO_PROPOSAL_KINDS,
@@ -25,10 +26,10 @@ export function retroPrompt({ input }: { readonly input: RetroPromptInput }): st
   scopeParts.push(`Bounded evidence query: ${queryParts.join(", ")}.`);
 
   const architectureSection =
-    input.optionalContext.architectureSection ??
+    input.contracts.sections.architecture ??
     section(
       "Project architecture context",
-      `No project architecture context was available for this retro (availability: ${input.optionalContext.architectureAvailability}). Proceed without assuming charter rulings and note the absence if it limits the analysis.`,
+      `No project architecture context was available for this retro (availability: ${projectContractArchitectureAvailability(input.contracts)}). Proceed without assuming charter rulings and note the absence if it limits the analysis.`,
     );
 
   return promptSections(
@@ -57,7 +58,8 @@ export function retroPrompt({ input }: { readonly input: RetroPromptInput }): st
       ]),
     ),
     architectureSection,
-    input.optionalContext.verificationSection,
+    input.contracts.sections.verification,
+    input.contracts.sections.surface,
     section("Real-surface validation", observationGuidance("reviewer")),
     section(
       "Bounded observations and proposals policy",

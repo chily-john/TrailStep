@@ -3,22 +3,12 @@ import {
   type ContinuationResult,
   done,
   fail,
-  globalState,
   parallel,
   type StepFactory,
   state,
   step,
 } from "@trailstep/authoring";
 import { agentCell } from "../shared/agent-cell/agent-cell.js";
-import {
-  architectureContextIncompleteFailure,
-  architectureContextStateMissingFailure,
-  architectureSection,
-  loadArchitectureContext,
-  ORCHESTRATOR_ARCHITECTURE_REFS,
-  orchestratorArchitectureRefsForStep,
-  type ResolvedArchitectureContext,
-} from "../shared/architecture-context/architecture-context.js";
 import {
   createWaiverEvidenceEntry,
   parseOwnerWaiverAnswer,
@@ -48,7 +38,6 @@ import {
   clipOrchestratorText,
   normalizeOrchestratorInput,
   ORCHESTRATOR_FAILURE_CODES,
-  ORCHESTRATOR_STATE_KEYS,
   ORCHESTRATOR_WAIT_ID,
   type OrchestratorAction,
   type OrchestratorActionHistoryEntry,
@@ -69,8 +58,7 @@ import {
 } from "./schema.js";
 import {
   executeOrchestratorVerification,
-  readResolvedSurfaceContract,
-  readResolvedVerificationContract,
+  readResolvedProjectContracts,
 } from "./verification-step.js";
 
 export function loadCharterStep(
@@ -96,34 +84,28 @@ const loadCharterStepFactory = step({
       return fail(normalized.failure);
     }
 
-    // Architecture resolution stays first so an architecture failure always
-    // wins over a verification-contract failure in the same project.
-    const persisted = await readResolvedArchitecture();
-    if (!persisted.ok) {
-      return fail(persisted.failure);
+    // The single snapshot preserves failure precedence (architecture >
+    // verification > surface) and replay validates only persisted state.
+    const contracts = await readResolvedProjectContracts();
+    if (!contracts.ok) {
+      return fail(contracts.failure);
     }
-
-    const verification = await readResolvedVerificationContract();
-    if (!verification.ok) {
-      return fail(verification.failure);
+    const contractsState = contracts.state;
+    const verificationSnapshot = contractsState.snapshot.verification;
+    if (!verificationSnapshot.ok) {
+      return fail(verificationSnapshot.failure);
     }
-
-    const surface = await readResolvedSurfaceContract();
-    if (!surface.ok) {
-      return fail(surface.failure);
-    }
-
+    const surfaceSnapshot = contractsState.snapshot.surface;
     const run: OrchestratorRunConfig = {
       request: normalized.run.request,
       ...(normalized.run.context === undefined ? {} : { context: normalized.run.context }),
       maxActions: normalized.run.maxActions,
-      architecture: architectureSection(
-        orchestratorArchitectureRefsForStep("decide"),
-        persisted.context,
-      ),
-      verification: verification.verification,
-      ...(surface.present ? { validation: surface.section } : {}),
-      verificationContract: verification.contract,
+      architecture: contractsState.sections.architecture ?? "",
+      verification: contractsState.sections.verification,
+      ...(surfaceSnapshot.ok && surfaceSnapshot.present
+        ? { validation: contractsState.sections.surface }
+        : {}),
+      verificationContract: verificationSnapshot.contract,
     };
     const progress: OrchestratorProgress = {
       actionsTaken: 0,
@@ -134,74 +116,6 @@ const loadCharterStepFactory = step({
     const evidenceStore = await readOrchestratorEvidence();
     return decideStep(buildOrchestratorDecisionInput(run, progress, evidenceStore));
   });
-
-interface ResolvedArchitectureRead {
-  readonly ok: true;
-  readonly context: ResolvedArchitectureContext;
-}
-
-async function readResolvedArchitecture(): Promise<
-  | ResolvedArchitectureRead
-  | {
-      readonly ok: false;
-      readonly failure: {
-        readonly code: string;
-        readonly message: string;
-        readonly details?: Readonly<Record<string, unknown>>;
-      };
-    }
-> {
-  // A completed-step replay must use the context the original live run
-  // persisted, never re-read `.mountain/`: re-resolving against a changed tree
-  // would silently re-plan a resumed run or fail after the project moved.
-  if (state.isReplayingCompletedStep) {
-    const persistedContext = await globalState.get<ResolvedArchitectureContext>(
-      ORCHESTRATOR_STATE_KEYS.architectureContext,
-    );
-    if (persistedContext === undefined) {
-      return {
-        ok: false,
-        failure: architectureContextStateMissingFailure("load-charter", "load-charter"),
-      };
-    }
-    const persistedRefs =
-      (await globalState.get<readonly string[]>(ORCHESTRATOR_STATE_KEYS.architectureRefs)) ?? [];
-    const missingFromLoad = ORCHESTRATOR_ARCHITECTURE_REFS.filter(
-      (ref) => !persistedRefs.includes(ref),
-    );
-    const resolvedRefs = new Set(persistedContext.refs.map((entry) => entry.ref));
-    const missingFromContext = ORCHESTRATOR_ARCHITECTURE_REFS.filter(
-      (ref) => !resolvedRefs.has(ref),
-    );
-    if (missingFromLoad.length > 0 || missingFromContext.length > 0) {
-      return {
-        ok: false,
-        failure: architectureContextIncompleteFailure({
-          stepId: "load-charter",
-          refs: ORCHESTRATOR_ARCHITECTURE_REFS,
-          missingFromLoad,
-          missingFromContext,
-          refMapName: "ORCHESTRATOR_ARCHITECTURE_REFS_BY_STEP",
-        }),
-      };
-    }
-    return { ok: true, context: persistedContext };
-  }
-
-  const result = await loadArchitectureContext({
-    projectDirectory: state.projectCwd ?? state.executionCwd,
-    stepId: "load-charter",
-    refs: ORCHESTRATOR_ARCHITECTURE_REFS,
-  });
-  if (!result.ok) {
-    return { ok: false, failure: result.failure };
-  }
-  await globalState.set(ORCHESTRATOR_STATE_KEYS.architectureContext, result.context);
-  await globalState.set(ORCHESTRATOR_STATE_KEYS.architectureRefs, [
-    ...ORCHESTRATOR_ARCHITECTURE_REFS,
-  ]);
-  return { ok: true, context: result.context };
-}
 
 const decideStep: StepFactory<OrchestratorDecisionInput, OrchestratorAction> = step({
   id: "decide",

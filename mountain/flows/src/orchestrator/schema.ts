@@ -34,12 +34,7 @@ export const ORCHESTRATOR_FAILURE_CODES = {
 } as const;
 
 export const ORCHESTRATOR_STATE_KEYS = {
-  architectureContext: "orchestrator.architectureContext",
-  architectureRefs: "orchestrator.architectureRefs",
-  verificationContract: "orchestrator.verificationContract",
-  verificationSection: "orchestrator.verificationSection",
-  validationContract: "orchestrator.validationContract",
-  validationSection: "orchestrator.validationSection",
+  projectContracts: "orchestrator.projectContracts",
   evidence: ORCHESTRATOR_EVIDENCE_STATE_KEY,
 } as const;
 

@@ -362,13 +362,13 @@ describe("real registry", () => {
         components: 0,
       },
       edges: {
-        total: 1041,
+        total: 1042,
         production: {
           total: 770,
           value: 567,
           type: 203,
         },
-        test: 271,
+        test: 272,
         component: {
           total: 0,
           value: 0,
@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 277,
-        production: 194,
-        tests: 83,
+        total: 279,
+        production: 195,
+        tests: 84,
         components: 0,
       },
       edges: {
-        total: 764,
+        total: 777,
         production: {
-          total: 532,
-          value: 388,
-          type: 144,
+          total: 542,
+          value: 394,
+          type: 148,
         },
-        test: 232,
+        test: 235,
         component: {
           total: 0,
           value: 0,
@@ -835,16 +835,27 @@ describe("real registry", () => {
     // test 259 -> 271). Aggregate files 1350 -> 1360 (production 903 -> 910,
     // tests 446 -> 449) and edges 4168 -> 4215 (production 3047 -> 3082:
     // value 2028 -> 2055, type 1019 -> 1027; test 1118 -> 1130).
+    // Feedback-loops coherence Slice 1 unifies project contracts (adds the
+    // nested project-contracts resolver/validator/renderer plus colocated tests,
+    // moves surface-contract under shared/project-context, and removes the old
+    // parent project-context loader/renderer/types): flows files 277 -> 279
+    // (production 194 -> 195, tests 83 -> 84) and edges 764 -> 777 (production
+    // 532 -> 542: value 388 -> 394, type 144 -> 148; test 232 -> 235).
+    // Aggregate files 1360 -> 1362 (production 910 -> 911, tests 449 -> 450)
+    // and edges 4213 -> 4227 (production 3080 -> 3090: value 2054 -> 2060,
+    // type 1026 -> 1030; test 1130 -> 1134). The S1 4d0937f4 CLI resolver-test
+    // isolation adds one CLI test edge (cli test 271 -> 272, total 1041 ->
+    // 1042; aggregate test +1).
     expect(report.scorecard.files).toEqual({
-      total: 1360,
-      production: 910,
-      tests: 449,
+      total: 1362,
+      production: 911,
+      tests: 450,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4213,
-      production: { total: 3080, value: 2054, type: 1026 },
-      test: 1130,
+      total: 4227,
+      production: { total: 3090, value: 2060, type: 1030 },
+      test: 1134,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

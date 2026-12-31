@@ -4,7 +4,7 @@ import https from "node:https";
 import net from "node:net";
 
 import type { ManagedCommandResult, startManagedProcess } from "@trailstep/authoring";
-import type { SurfaceReadiness } from "../surface-contract/surface-contract.js";
+import type { SurfaceReadiness } from "../../shared/project-context/surface-contract/surface-contract.js";
 import {
   isPathWithin,
   resolveAgainstCwd,

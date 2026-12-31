@@ -1,4 +1,4 @@
-// biome-ignore-all lint/style/noExcessiveLinesPerFile: single-file pre-install sandbox entrypoint; real-surface staging stays inline to respect the preinstall-scripts single-file guard
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: single-file post-build sandbox entrypoint; real-surface staging stays inline to respect the scripts/ single-file guard
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -110,6 +110,23 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 }
 
+async function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<undefined>((resolveTimeout) => {
+        timer = setTimeout(() => resolveTimeout(undefined), timeoutMs);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 function tail(text: string): string {
   const trimmed = text.trim();
   return trimmed.length > OUTPUT_TAIL_CHARS ? trimmed.slice(-OUTPUT_TAIL_CHARS) : trimmed;
@@ -199,7 +216,7 @@ async function runCli(stage: string, args: string[], options: RunCliOptions): Pr
     }
 
     const remainingMs = Math.max(deadline - Date.now(), 1);
-    const result = await Promise.race([exited, delay(remainingMs).then(() => undefined)]);
+    const result = await raceWithTimeout(exited, remainingMs);
     if (result === undefined) {
       abort(`timed out after ${timeoutMs}ms waiting for the CLI to exit`);
     }

@@ -70,6 +70,7 @@ describe("portable architecture CLI entry", () => {
     expect(scripts["verify:quick"]).toBe("pnpm lint:changed && pnpm arch:check --changed");
     expect(scripts.preflight).toBe("node scripts/changed-lane.ts preflight");
     expect(scripts["verify:full"]).toBe("pnpm preflight");
+    expect(scripts["smoke:surface"]).toBe("pnpm build && node scripts/smoke-surface.ts");
 
     const verify = scripts.verify ?? "";
     const ordered = [

@@ -2602,7 +2602,7 @@ const PINNED_SOURCE_OUT_OF_SCOPE = [
   {
     path: "scripts/**",
     reason:
-      "Pre-install entry points run before `pnpm install`; `node:` imports only, not package source.",
+      "Single-file repository entry points (pre-install-safe and post-install/post-build maintenance); `node:` imports only, not package source.",
   },
   {
     path: "vitest.shared.ts",

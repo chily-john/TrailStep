@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { authoring, runWorkflow } from "@trailstep/core";
@@ -60,6 +60,24 @@ describe("waitFor", () => {
       waitFor(() => false, { timeoutMs: 20, intervalMs: 5, label: "never" }),
     ).rejects.toThrow(/Timed out after 20ms while waiting for never/u);
   });
+
+  it("lets an error rejected by isRetryable escape immediately", async () => {
+    let attempts = 0;
+    await expect(
+      waitFor(
+        () => {
+          attempts += 1;
+          throw new WaitAnswerError("ambiguous", "cannot pick one wait");
+        },
+        {
+          timeoutMs: 5_000,
+          intervalMs: 5,
+          isRetryable: (error) => !(error instanceof WaitAnswerError),
+        },
+      ),
+    ).rejects.toMatchObject({ name: "WaitAnswerError", reason: "ambiguous" });
+    expect(attempts).toBe(1);
+  });
 });
 
 describe("wait/answer helpers", () => {
@@ -117,6 +135,63 @@ describe("wait/answer helpers", () => {
     if (continued.status === "success") {
       expect(continued.output).toEqual({ approved: true });
     }
+  });
+
+  it("surfaces ambiguous parallel-branch same-id waits without waiting out the poll budget", async () => {
+    const cwd = tmpProject("trailtest-wait-ambiguous-");
+    const branch = (stepId: string) =>
+      authoring
+        .step({ id: stepId })
+        .wait({
+          id: "approval",
+          kind: "input",
+          message: `Approve ${stepId}?`,
+          output: { approved: "boolean" },
+        })
+        .do(({ waits }) => authoring.done({ approved: waits.approval?.approved === true }));
+    const workflow: authoring.Workflow<Record<string, never>, { approved: boolean }> = {
+      id: "trailtest-ambiguous-parallel-waits",
+      inputShape: {},
+      outputShape: { approved: "boolean" },
+      start() {
+        return authoring.parallel([branch("branch-a")({}), branch("branch-b")({})]);
+      },
+    };
+    const waiting = await runWorkflow({
+      workflow,
+      input: {},
+      runName: "ambiguous-parallel-waits",
+      cwd,
+      scheduler: { workers: 2 },
+    });
+    if (waiting.status !== "waiting") {
+      throw new Error(`expected waiting run, got ${waiting.status}`);
+    }
+
+    const startedAt = Date.now();
+    await expect(
+      readPendingWait({ runDir: waiting.runDir, waitId: "approval", timeoutMs: 2_000 }),
+    ).rejects.toMatchObject({ name: "WaitAnswerError", reason: "ambiguous" });
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it("surfaces an invalid request artifact as WaitAnswerError without waiting out the poll budget", async () => {
+    const runDir = await startWaitingRun("invalid-request-artifact");
+    const pending = await readPendingWait({ runDir, waitId: "approval", timeoutMs: 500 });
+    if (pending.requestFile === undefined) {
+      throw new Error("expected a wait request artifact path");
+    }
+    writeFileSync(
+      join(runDir, ...pending.requestFile.split("/")),
+      JSON.stringify({ waitId: "approval" }),
+      "utf8",
+    );
+
+    const startedAt = Date.now();
+    await expect(
+      readPendingWait({ runDir, waitId: "approval", timeoutMs: 2_000 }),
+    ).rejects.toMatchObject({ name: "WaitAnswerError", reason: "invalid-request" });
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
   });
 
   it("rejects a schema-invalid answer before writing any answer file", async () => {

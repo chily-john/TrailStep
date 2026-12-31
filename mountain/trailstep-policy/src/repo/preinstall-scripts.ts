@@ -1,36 +1,61 @@
 /**
- * Pre-install script rules: everything under `scripts/` runs before
- * `pnpm install`, so it cannot rely on anything that needs installing or
- * building. The import guard therefore rejects relative import/export
- * specifiers (resolving them would need a module graph or a compile step the
- * pre-install tree does not have); `node:` builtins and bare package specifiers
- * are syntactically allowed here.
+ * Script entry-point rules: `scripts/` holds single-file repository entry
+ * points. Two groups share the same strong guard:
+ *
+ * - pre-install-safe entries run before `pnpm install`; they cannot rely on
+ *   installed dependencies or built output, so `node:` builtins only and no
+ *   package source.
+ * - post-install/post-build maintenance entries (for example
+ *   `scripts/smoke-surface.ts`) require installed dependencies and/or built
+ *   `dist/` artifacts, but remain single-file and use `node:` builtins only so
+ *   they stay independent of the package module graph and cannot silently grow
+ *   into multi-file maintenance code.
+ *
+ * The import guard therefore rejects relative runtime import/export specifiers
+ * in every entry (resolving them would need a module graph or a compile step
+ * the pre-install tree does not have); `node:` builtins and bare package
+ * specifiers are syntactically allowed here.
  *
  * The allowlist guard keeps `scripts/` to one language plus shell wrappers:
  * TypeScript entry points (run through Node type stripping) and `.sh` boot
- * scripts. Multi-file maintenance code belongs in `mountain/`, where dependencies
- * and a build are available.
+ * scripts. Multi-file maintenance code belongs in `mountain/`, where
+ * dependencies and a build are available.
  */
 
 /** The only extensions a file under `scripts/` may use. */
 const SCRIPT_EXTENSIONS = [".ts", ".sh"] as const;
 
-/**
- * The complete `scripts/` entry point inventory. Adding a legitimate entry
- * point is a deliberate edit to this literal list, not a silent pass.
- */
-export const SCRIPT_ENTRYPOINTS = [
+/** Script entry points that must run before `pnpm install`. */
+export const PREINSTALL_SCRIPT_ENTRYPOINTS = [
   "scripts/arch-inventory.ts",
-  "scripts/arch-sync.ts",
   "scripts/changed-lane.ts",
   "scripts/check-local-artifact-ignore.ts",
   "scripts/check-lockfile-sync.ts",
-  "scripts/check-packed-consumer.ts",
   "scripts/check-public-package-metadata.ts",
-  "scripts/pack-public-packages.ts",
   "scripts/refresh-openviking-index.sh",
+] as const;
+
+/**
+ * Post-install/post-build dev-maintenance script entry points. They need
+ * installed dependencies and/or built dist artifacts, but keep the same
+ * single-file, dependency-free-source guard as pre-install entries.
+ */
+export const MAINTENANCE_SCRIPT_ENTRYPOINTS = [
+  "scripts/arch-sync.ts",
+  "scripts/check-packed-consumer.ts",
+  "scripts/pack-public-packages.ts",
   "scripts/sandbox.ts",
   "scripts/smoke-surface.ts",
+] as const;
+
+/**
+ * The complete `scripts/` entry point inventory: the union of the
+ * pre-install-safe and post-build maintenance groups. Adding a legitimate entry
+ * point is a deliberate edit to one of those literal lists, not a silent pass.
+ */
+export const SCRIPT_ENTRYPOINTS = [
+  ...PREINSTALL_SCRIPT_ENTRYPOINTS,
+  ...MAINTENANCE_SCRIPT_ENTRYPOINTS,
 ] as const;
 
 /** One file whose extension is outside the `scripts/` allowlist. */
@@ -130,7 +155,7 @@ export function runtimeRelativeSpecifiers(source: string): string[] {
 
 /**
  * Paths a root manifest script invokes directly as `node scripts/<file>`.
- * Used to prove every documented pre-install entry point still exists.
+ * Used to prove every documented scripts/ entry point still exists.
  */
 export function preinstallScriptPaths(scripts: Record<string, string>): string[] {
   return Object.values(scripts)

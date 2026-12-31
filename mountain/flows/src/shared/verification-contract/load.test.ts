@@ -249,6 +249,7 @@ describe("loadVerificationContract", () => {
     expect(result.contract.guidance).toContain("read-only drift check");
     expect(result.contract.guidance).toContain("REGENERATE command");
     expect(result.contract.guidance).toContain("real-surface smoke suite");
+    expect(result.contract.guidance).toContain("self-contained");
     expect(result.contract.guidance).toContain("prior `pnpm build`");
     expect(result.contract.guidance).toContain("pnpm run pack:consumer:check");
 

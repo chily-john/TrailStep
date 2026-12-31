@@ -1,9 +1,12 @@
 // Real-surface smoke entry point. Runs the built trailtest surface harness plus
-// the package-owned MCP and dashboard smoke tests. Unlike the other scripts/
-// entries this one is intentionally NOT a pre-install utility: it requires a
-// prior `pnpm build` and installed dependencies. It stays single-file and uses
-// node: builtins only (dynamic import is an absolute file URL to built dist),
-// so the scripts/ guard still applies without relative runtime imports.
+// the package-owned MCP and dashboard smoke tests. This is a post-build
+// maintenance entry (see the scripts/ entry classification): it requires
+// installed dependencies and built dist artifacts, while root `pnpm smoke:surface`
+// runs `pnpm build` first so callers can invoke it from a clean tree. Direct
+// invocation still fails loudly via requireBuild when dist is missing. It stays
+// single-file and uses node: builtins only (dynamic import is an absolute file
+// URL to built dist), so the scripts/ guard still applies without relative
+// runtime imports.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -13,6 +16,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const trailtestDist = join(root, "engine", "trailtest", "dist", "index.js");
 const cliEntry = join(root, "engine", "cli", "dist", "index.js");
 const coreDist = join(root, "engine", "core", "dist", "index.js");
+const mcpIndexDist = join(root, "engine", "mcp", "dist", "index.js");
+const mcpServerDist = join(root, "engine", "mcp", "dist", "server.js");
 
 interface TrailtestSurfaceModule {
   readonly runSurfaceSmoke: (options: { readonly cliEntry: string }) => Promise<{
@@ -26,7 +31,7 @@ function requireBuild(paths: readonly string[]): void {
   const missing = paths.filter((path) => !existsSync(path));
   if (missing.length > 0) {
     throw new Error(
-      `smoke:surface requires a prior \`pnpm build\`; missing:\n${missing.join("\n")}`,
+      `scripts/smoke-surface.ts requires a prior \`pnpm build\` (root \`pnpm smoke:surface\` builds first); missing:\n${missing.join("\n")}`,
     );
   }
 }
@@ -45,7 +50,7 @@ function runPackageTest(filter: string, file: string, label: string): void {
   }
 }
 
-requireBuild([trailtestDist, cliEntry, coreDist]);
+requireBuild([trailtestDist, cliEntry, coreDist, mcpIndexDist, mcpServerDist]);
 const trailtest = (await import(pathToFileURL(trailtestDist).href)) as TrailtestSurfaceModule;
 const surface = await trailtest.runSurfaceSmoke({ cliEntry });
 console.log(`[smoke:surface] trailtest CLI/workflow/core smoke ok (${surface.checks.join(", ")})`);

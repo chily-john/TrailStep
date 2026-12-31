@@ -20,6 +20,12 @@ export interface WaitForOptions {
   readonly intervalMs?: number;
   /** Short description included in timeout errors. */
   readonly label?: string;
+  /**
+   * Classify thrown predicate errors. Returning false makes the error escape
+   * immediately instead of retrying until the timeout; omitted means every
+   * error is retried.
+   */
+  readonly isRetryable?: (error: unknown) => boolean;
 }
 
 function isTruthy<T>(value: T | undefined | null | false): value is T {
@@ -29,7 +35,8 @@ function isTruthy<T>(value: T | undefined | null | false): value is T {
 /**
  * Poll `predicate` until it returns a truthy value or the bounded timeout
  * expires. Predicate errors are retried until the timeout so file/artifact
- * races are tolerated; the last error is attached as the timeout cause.
+ * races are tolerated, unless `isRetryable` rejects the error; the last
+ * retried error is attached as the timeout cause.
  */
 export async function waitFor<T>(
   predicate: () => T | undefined | null | false | Promise<T | undefined | null | false>,
@@ -47,6 +54,9 @@ export async function waitFor<T>(
         return value;
       }
     } catch (error) {
+      if (options.isRetryable !== undefined && !options.isRetryable(error)) {
+        throw error;
+      }
       lastError = error;
     }
     const remaining = deadline - Date.now();
@@ -207,6 +217,9 @@ export async function readPendingWait(options: ReadPendingWaitOptions): Promise<
     timeoutMs,
     ...(options.pollIntervalMs === undefined ? {} : { intervalMs: options.pollIntervalMs }),
     label: `pending wait in ${options.runDir}`,
+    // Domain errors (ambiguous/legacy-cancel/no-answer-artifact/invalid-request)
+    // are permanent for this read: retry only transient missing-file races.
+    isRetryable: (error) => !(error instanceof WaitAnswerError),
   });
 }
 

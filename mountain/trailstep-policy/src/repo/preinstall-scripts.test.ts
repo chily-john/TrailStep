@@ -6,6 +6,8 @@ import { findRepoRoot } from "@mountain/arch";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   importedSpecifiers,
+  MAINTENANCE_SCRIPT_ENTRYPOINTS,
+  PREINSTALL_SCRIPT_ENTRYPOINTS,
   preinstallScriptPaths,
   relativeSpecifiers,
   runtimeRelativeSpecifiers,
@@ -31,13 +33,32 @@ const EXPECTED_SCRIPT_ENTRYPOINTS = [
   "scripts/smoke-surface.ts",
 ] as const;
 
+/** Pre-install-safe entries must run before `pnpm install` (no installed deps or build). */
+const EXPECTED_PREINSTALL_SCRIPT_ENTRYPOINTS = [
+  "scripts/arch-inventory.ts",
+  "scripts/changed-lane.ts",
+  "scripts/check-local-artifact-ignore.ts",
+  "scripts/check-lockfile-sync.ts",
+  "scripts/check-public-package-metadata.ts",
+  "scripts/refresh-openviking-index.sh",
+] as const;
+
+/** Maintenance entries require installed deps and/or built dist artifacts. */
+const EXPECTED_MAINTENANCE_SCRIPT_ENTRYPOINTS = [
+  "scripts/arch-sync.ts",
+  "scripts/check-packed-consumer.ts",
+  "scripts/pack-public-packages.ts",
+  "scripts/sandbox.ts",
+  "scripts/smoke-surface.ts",
+] as const;
+
 const repoRoot = findRepoRoot();
 
 /** The rejection message the real-file scan reports: file, specifier, and fix. */
 function relativeSpecifierFailure(file: string, specifier: string): string {
   return (
-    `${file}: relative import "${specifier}". Fix: scripts/ entries run before pnpm install; ` +
-    "use node: builtins only, and put multi-file maintenance code in mountain/."
+    `${file}: relative import "${specifier}". Fix: scripts/ entries stay single-file and ` +
+    "dependency-free; use node: builtins only and put multi-file maintenance code in mountain/."
   );
 }
 
@@ -63,7 +84,7 @@ describe("pre-install scripts", () => {
     const message = relativeSpecifierFailure("scripts/fixture.ts", specifier ?? "");
     expect(message).toContain("scripts/fixture.ts");
     expect(message).toContain("./repo-files.js");
-    expect(message).toContain("Fix: scripts/ entries run before pnpm install");
+    expect(message).toContain("Fix: scripts/ entries stay single-file and dependency-free");
     expect(message).toContain("put multi-file maintenance code in mountain/");
   });
 
@@ -191,6 +212,24 @@ describe("pre-install scripts", () => {
     expect(failures.join("\n")).toBe("");
     expect([...SCRIPT_ENTRYPOINTS].sort()).toEqual([...EXPECTED_SCRIPT_ENTRYPOINTS].sort());
     expect(files.slice().sort()).toEqual([...EXPECTED_SCRIPT_ENTRYPOINTS].sort());
+  });
+
+  it("partitions script entry points into pre-install-safe and maintenance groups", () => {
+    // Pre-install-safe entries must not need installed deps or built dist.
+    expect([...PREINSTALL_SCRIPT_ENTRYPOINTS].sort()).toEqual(
+      [...EXPECTED_PREINSTALL_SCRIPT_ENTRYPOINTS].sort(),
+    );
+    // Post-build maintenance entries still obey the same single-file guard.
+    expect([...MAINTENANCE_SCRIPT_ENTRYPOINTS].sort()).toEqual(
+      [...EXPECTED_MAINTENANCE_SCRIPT_ENTRYPOINTS].sort(),
+    );
+    const overlap = PREINSTALL_SCRIPT_ENTRYPOINTS.filter((entry) =>
+      (MAINTENANCE_SCRIPT_ENTRYPOINTS as readonly string[]).includes(entry),
+    );
+    expect(overlap).toEqual([]);
+    expect([...PREINSTALL_SCRIPT_ENTRYPOINTS, ...MAINTENANCE_SCRIPT_ENTRYPOINTS].sort()).toEqual(
+      [...EXPECTED_SCRIPT_ENTRYPOINTS].sort(),
+    );
   });
 
   it("points every node scripts/ entry at an existing file", () => {

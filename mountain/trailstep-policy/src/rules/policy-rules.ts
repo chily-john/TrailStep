@@ -170,7 +170,7 @@ const preinstallScriptsRule: RepoRuleModule = {
             "R-preinstall-scripts",
             file,
             specifier,
-            `relative import "${specifier}". Fix: scripts/ entries run before install; use node: builtins only.`,
+            `relative import "${specifier}". Fix: scripts/ entries stay single-file and dependency-free; use node: builtins only and put multi-file maintenance code in mountain/.`,
           ),
         );
       }

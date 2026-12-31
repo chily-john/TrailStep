@@ -4,7 +4,11 @@ import type {
   CliCommandContext,
 } from "../../../../command-contract/command-contract.js";
 import { promptSelect } from "../../../../project/prompts/prompts.js";
-import { projectScopeLocation, SCOPE_CHOICES } from "../../../../project/scope/scope.js";
+import {
+  DEFAULT_HEADLESS_SCOPE,
+  projectScopeLocation,
+  SCOPE_CHOICES,
+} from "../../../../project/scope/scope.js";
 import { WorkflowPackageInstallError } from "../../../../workflows/packages/packages.js";
 import { writeWorkflowRegistryEntries } from "../../../../workflows/registry/registry.js";
 import {
@@ -22,15 +26,6 @@ import type { AddCommandArgs } from "./add-command.types.js";
 import { parseAddCommandArgs } from "./argv.js";
 import { runPackageAddDryRun } from "./dry-run.js";
 
-/**
- * Default registration scope when `--scope` is omitted.
- *
- * One answer for interactive and headless alike: `local`. An automated/agent invocation must
- * never silently commit to the team's shared `project` config. Callers who want the shared
- * config pass `--scope project` explicitly.
- */
-const DEFAULT_ADD_SCOPE = "local" as const;
-
 const SCOPE_PROMPT_LABEL =
   "Where should this workflow be registered? (local = just you on this repo [default], " +
   "project = shared with your team, global = across all your projects)";
@@ -44,7 +39,7 @@ export const addCommand: CliCommand<AddCommandArgs> = {
     const scope =
       args.scope ??
       (args.yes
-        ? DEFAULT_ADD_SCOPE
+        ? DEFAULT_HEADLESS_SCOPE
         : await promptSelect(
             SCOPE_PROMPT_LABEL,
             SCOPE_CHOICES,

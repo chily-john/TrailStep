@@ -22,6 +22,7 @@ export type {
   TrailStepSkillInstallTarget,
 } from "./scope-layout.js";
 export {
+  DEFAULT_HEADLESS_SCOPE,
   GLOBAL_REGISTRY_SCOPES,
   isTrailStepScope,
   PROJECT_REGISTRATION_CHECK_SCOPES,

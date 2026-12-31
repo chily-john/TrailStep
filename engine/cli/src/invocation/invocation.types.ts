@@ -31,6 +31,7 @@ export type AmbientProcess =
       exitCode?: number;
       cwd: () => string;
       env?: Record<string, string | undefined>;
+      stdin?: { readonly isTTY?: boolean };
     }
   | undefined;
 
@@ -41,6 +42,8 @@ export interface TrailStepMainOptions {
   io?: Partial<TrailStepCliIo>;
   eventSink?: (event: Event) => void | Promise<void>;
   env?: Record<string, string | undefined>;
+  /** Injectable stdin capability used only to decide whether terminal prompts are available. */
+  stdin?: { readonly isTTY?: boolean };
   signal?: AbortSignal;
   processRunner?: InteractiveProcessRunner;
   agentSessionTerminalRunner?: InteractiveProcessRunner;

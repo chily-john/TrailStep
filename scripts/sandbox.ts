@@ -82,20 +82,6 @@ type CliResult = { code: number | null; stdout: string; stderr: string };
 
 type CliExit = { code: number | null; signal?: NodeJS.Signals | null; error?: Error };
 
-// Scripted answers for the interactive `trailstep init` flow (init has no
-// --yes flag). Each response is written only after its prompt is observed on
-// stdout, because @clack/prompts drops keypresses that arrive while no prompt
-// is listening. Select prompts submit the highlighted first option on Enter
-// ("\r"); confirm prompts submit immediately on the "n" keypress.
-const INIT_PROMPTS = [
-  { pattern: "Provider", response: "\r" },
-  { pattern: "Model override", response: "\r" },
-  { pattern: "Reasoning/thinking override", response: "\r" },
-  { pattern: "Configure another agent?", response: "n" },
-  { pattern: "Configure recommended run artifact lifecycle storage?", response: "n" },
-  { pattern: "Register the TrailStep MCP server", response: "n" },
-];
-
 const keepSandbox = process.argv.includes("--keep");
 const skipInit = process.argv.includes("--skip-init");
 
@@ -338,10 +324,9 @@ async function writeConsumerPackage(sandbox: string): Promise<void> {
 async function initStage(sandbox: string, home: string, env: NodeJS.ProcessEnv): Promise<void> {
   await mkdir(home, { recursive: true });
   await writeConsumerPackage(sandbox);
-  await runCli("init", ["init", "--scope", "project", "--no-install-skill"], {
+  await runCli("init", ["init", "--yes", "--scope", "project", "--no-install-skill"], {
     cwd: sandbox,
     env,
-    expectations: INIT_PROMPTS,
     timeoutMs: INIT_TIMEOUT_MS,
   });
   const configPath = join(sandbox, ".trailstep", "config.json");

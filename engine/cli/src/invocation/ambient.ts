@@ -4,10 +4,10 @@ declare const process: AmbientProcess;
 
 /**
  * The composition root's single ambient boundary: the only place in this
- * package that reads `process.argv`, `process.cwd` or `process.env`. `main()`
- * defaults from these three functions so a zero-argument call behaves like a
- * real CLI invocation, while every capability receives its values as
- * parameters.
+ * package that reads `process.argv`, `process.cwd`, `process.env` or
+ * `process.stdin`. `main()` defaults from these functions so a zero-argument
+ * call behaves like a real CLI invocation, while every capability receives its
+ * values as parameters.
  */
 export function ambientArgv(): readonly string[] {
   return process?.argv.slice(2) ?? [];
@@ -19,4 +19,8 @@ export function ambientCwd(): string {
 
 export function ambientEnv(): Record<string, string | undefined> {
   return process?.env ?? {};
+}
+
+export function ambientStdinIsTty(): boolean {
+  return process?.stdin?.isTTY === true;
 }

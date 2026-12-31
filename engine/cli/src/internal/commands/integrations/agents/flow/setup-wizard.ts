@@ -28,7 +28,7 @@ export async function runInteractiveAgents(context: CliCommandContext): Promise<
   const configPath = configScopePath(scope, location);
   const config = (await loadConfigScope(scope, location)).value ?? {};
   if (!hasConfiguredAgentEntries(config)) {
-    const nextConfig = await runAgentSetupWizard({
+    const setup = await runAgentSetupWizard({
       config,
       agentName: "default",
       prompts: context.prompts,
@@ -38,7 +38,7 @@ export async function runInteractiveAgents(context: CliCommandContext): Promise<
       packageCommandRunner: context.packageCommandRunner,
       env: context.env ?? {},
     });
-    const result = await mutateConfigScope(scope, location, () => nextConfig);
+    const result = await mutateConfigScope(scope, location, () => setup.config);
     writeConfigScopeErrors(context.io, result.errors);
     context.io.writeLine(`Wrote agent default to ${configPath}.`);
     return 0;

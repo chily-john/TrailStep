@@ -105,10 +105,10 @@ Standalone `trailstep open [agent-or-provider]` sessions write `.trailstep/sessi
 <details>
 <summary>Need a scriptable flag-based setup?</summary>
 
-Use this version for CI, bootstrap scripts, or terminals where prompts are unavailable:
+Use this version for CI, bootstrap scripts, or terminals where prompts are unavailable (`trailstep init` requires `--yes` when prompts are unavailable):
 
 ```bash
-trailstep init --scope project --install-skill
+trailstep init --scope project --install-skill --yes
 trailstep add @mountain/flows@latest --scope project --workflow "*" --yes
 trailstep workflows
 trailstep project/grill-it-away

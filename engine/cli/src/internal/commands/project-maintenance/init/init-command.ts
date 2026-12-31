@@ -1,5 +1,8 @@
 import { DEFAULT_STORAGE_LIFECYCLE_CONFIG } from "@trailstep/core";
-import { runAgentSetupWizard } from "../../../agents/config/config.js";
+import {
+  type ConfigureLiteralAgentTargetDefaults,
+  runAgentSetupWizard,
+} from "../../../agents/config/config.js";
 import { offerMcpRegistration } from "../../../agents/mcp/registration/registration.js";
 import {
   createPackagedTrailStepSkillInstallationMarkers,
@@ -44,6 +47,7 @@ import {
 } from "../../../project/config/config.js";
 import { promptSelect, promptText } from "../../../project/prompts/prompts.js";
 import {
+  DEFAULT_HEADLESS_SCOPE,
   GLOBAL_REGISTRY_SCOPES,
   parseOptionalTrailStepScope,
   projectScopeLocation,
@@ -58,6 +62,7 @@ type SkillInstallMode = "prompt" | "install" | "skip";
 interface InitCommandArgs {
   readonly scope?: WorkflowRegistryScope;
   readonly skillInstallMode: SkillInstallMode;
+  readonly yes: boolean;
 }
 
 const SCOPE_PROMPT_LABEL = "Where should agent config be written?";
@@ -65,6 +70,11 @@ const SKILL_INSTALL_PROMPT_LABEL = "Install the TrailStep usage and authoring sk
 const OFFICIAL_PROVIDER_ADD_GUIDANCE =
   "Don't see your provider? Add any TrailStep-compatible provider manifest/package with trailstep providers add <path-or-package>.";
 const PROVIDER_CHOICES = OFFICIAL_PROVIDER_PACKAGES.map((provider) => provider.packageName).sort();
+const HEADLESS_INIT_AGENT_DEFAULTS: ConfigureLiteralAgentTargetDefaults = {
+  providerSelection: "@trailstep/provider-claude",
+};
+const HEADLESS_INIT_PROVIDER_REQUIRES_YES =
+  "trailstep init requires --yes when prompts are unavailable. Use --yes for non-interactive setup.";
 
 export const initCommand: CliCommand<InitCommandArgs> = {
   name: "init",
@@ -85,21 +95,29 @@ export const initCommand: CliCommand<InitCommandArgs> = {
     return {
       ...(scope === undefined ? {} : { scope }),
       skillInstallMode: resolveSkillInstallMode(flags),
+      yes: flags.yes === "true",
     };
   },
   async run(args: InitCommandArgs, context: CliCommandContext): Promise<number> {
+    if (!args.yes && context.prompts === undefined) {
+      throw new CliUsageError(HEADLESS_INIT_PROVIDER_REQUIRES_YES);
+    }
+
     const scope =
       args.scope ??
-      (await promptSelect(
-        SCOPE_PROMPT_LABEL,
-        SCOPE_CHOICES,
-        context.prompts,
-        "trailstep init requires --scope <local|project|global> when prompts are unavailable.",
-      ));
-
-    if (context.prompts === undefined) {
-      throw new CliUsageError("trailstep init requires prompts to configure an agent target.");
-    }
+      (args.yes
+        ? DEFAULT_HEADLESS_SCOPE
+        : await promptSelect(
+            SCOPE_PROMPT_LABEL,
+            SCOPE_CHOICES,
+            context.prompts,
+            "trailstep init requires --scope <local|project|global> when prompts are unavailable.",
+          ));
+    const skillInstallMode: SkillInstallMode =
+      args.yes && args.skillInstallMode === "prompt" ? "skip" : args.skillInstallMode;
+    const agentSelection: InitAgentSelection = args.yes
+      ? { defaults: HEADLESS_INIT_AGENT_DEFAULTS }
+      : { prompts: requireInitPrompts(context) };
 
     const location = await projectScopeLocation(context);
     const projectRoot = location.projectRoot;
@@ -115,9 +133,10 @@ export const initCommand: CliCommand<InitCommandArgs> = {
         scope,
         context,
         installedProviderSnapshots,
+        agentSelection,
       });
 
-      while (await shouldConfigureAnotherAgent(context)) {
+      while (!args.yes && (await shouldConfigureAnotherAgent(context))) {
         const name = await promptText(
           "Agent name",
           undefined,
@@ -130,6 +149,7 @@ export const initCommand: CliCommand<InitCommandArgs> = {
           scope,
           context,
           installedProviderSnapshots,
+          agentSelection,
         });
       }
 
@@ -147,13 +167,13 @@ export const initCommand: CliCommand<InitCommandArgs> = {
     writeConfigScopeErrors(context.io, configResult.errors);
     context.io.writeLine(`Wrote TrailStep agent config to ${configPath}.`);
 
-    if (args.skillInstallMode !== "skip") {
+    if (skillInstallMode !== "skip") {
       const skillMarkers = await createPackagedTrailStepSkillInstallationMarkers(
         trailStepSkillInstallTargetForScope(scope),
       );
       if (await hasTrackedTrailStepSkillInstallation(scope, context, skillMarkers)) {
         context.io.writeLine("TrailStep usage and authoring skills are already installed.");
-      } else if (await shouldInstallSkill(args.skillInstallMode, context)) {
+      } else if (await shouldInstallSkill(skillInstallMode, context)) {
         const skillAgentTargets = await resolveTrailStepSkillAgentTargets(scope, context);
         if (skillAgentTargets.length === 0) {
           context.io.writeError(NO_SUPPORTED_SKILL_AGENTS_WARNING);
@@ -170,6 +190,7 @@ export const initCommand: CliCommand<InitCommandArgs> = {
     await offerMcpRegistration({
       projectDir: projectRoot,
       io: context.io,
+      assumeYes: args.yes,
       scope,
       ...(context.prompts === undefined ? {} : { prompts: context.prompts }),
       ...(context.env === undefined ? {} : { env: context.env }),
@@ -329,59 +350,61 @@ interface InstalledProviderSnapshot {
   readonly packageName: string;
 }
 
+type InitAgentSelection =
+  | {
+      readonly prompts: TrailStepCliPrompts;
+      readonly defaults?: undefined;
+    }
+  | {
+      readonly prompts?: undefined;
+      readonly defaults: ConfigureLiteralAgentTargetDefaults;
+    };
+
+function requireInitPrompts(context: CliCommandContext): TrailStepCliPrompts {
+  if (context.prompts === undefined) {
+    throw new CliUsageError(HEADLESS_INIT_PROVIDER_REQUIRES_YES);
+  }
+  return context.prompts;
+}
+
 async function runAgentSetupWithOfficialProviderRegistration(options: {
   readonly config: Record<string, unknown>;
   readonly agentName: string;
   readonly scope: WorkflowRegistryScope;
   readonly context: CliCommandContext;
   readonly installedProviderSnapshots: InstalledProviderSnapshot[];
+  readonly agentSelection: InitAgentSelection;
 }): Promise<Record<string, unknown>> {
-  const basePrompts = options.context.prompts;
-  if (basePrompts === undefined) {
-    throw new CliUsageError("trailstep init requires prompts to configure an agent target.");
-  }
-
-  let selectedProvider: string | undefined;
-  const prompts = wrapPromptsWithProviderCapture(basePrompts, (selection) => {
-    selectedProvider = selection;
-  });
   const projectRoot = (await projectScopeLocation(options.context)).projectRoot;
-  const nextConfig = await runAgentSetupWizard({
+  const commonOptions = {
     config: options.config,
     agentName: options.agentName,
-    prompts,
     providerChoices: PROVIDER_CHOICES,
     cwd: projectRoot,
     io: options.context.io,
     packageCommandRunner: options.context.packageCommandRunner,
     env: options.context.env ?? {},
-  });
-  return selectedProvider !== undefined && isOfficialProviderPackageName(selectedProvider)
+  };
+  const setup =
+    options.agentSelection.defaults !== undefined
+      ? await runAgentSetupWizard({
+          ...commonOptions,
+          defaults: options.agentSelection.defaults,
+        })
+      : await runAgentSetupWizard({
+          ...commonOptions,
+          prompts: options.agentSelection.prompts,
+        });
+  return isOfficialProviderPackageName(setup.providerSelection)
     ? await registerOfficialProviderPackage(
-        nextConfig,
-        selectedProvider,
+        setup.config,
+        setup.providerSelection,
         options.scope,
         options.context,
         projectRoot,
         options.installedProviderSnapshots,
       )
-    : nextConfig;
-}
-
-function wrapPromptsWithProviderCapture(
-  prompts: TrailStepCliPrompts,
-  onProviderSelected: (selection: string) => void,
-): TrailStepCliPrompts {
-  return {
-    ...prompts,
-    async select(label, choices) {
-      const selection = await prompts.select(label, choices);
-      if (label === "Provider") {
-        onProviderSelected(selection);
-      }
-      return selection;
-    },
-  };
+    : setup.config;
 }
 
 async function registerOfficialProviderPackage(

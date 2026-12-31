@@ -41,7 +41,7 @@ export const COMMAND_FLAG_SPECS = {
     valueFlags: ["--scope"],
   },
   init: {
-    booleanFlags: ["--install-skill", "--no-install-skill"],
+    booleanFlags: ["--install-skill", "--no-install-skill", "--yes"],
     valueFlags: ["--scope"],
   },
   agents: {
@@ -188,7 +188,7 @@ export const COMMAND_CATALOG = [
     dispatch: "literal",
     flags: COMMAND_FLAG_SPECS.init,
     usage: [
-      "trailstep init [--scope <local|project|global>] [--install-skill | --no-install-skill]",
+      "trailstep init [--scope <local|project|global>] [--install-skill | --no-install-skill] [--yes]",
     ],
   },
   {

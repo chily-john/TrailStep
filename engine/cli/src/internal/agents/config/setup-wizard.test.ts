@@ -50,17 +50,20 @@ describe("runAgentSetupWizard", () => {
         providerChoices: ["@trailstep/provider-pi"],
       }),
     ).resolves.toEqual({
-      providers: {
-        pi: {
-          source: {
-            type: "npm",
-            packageName: "@trailstep/provider-pi",
-            spec: "@trailstep/provider-pi",
+      config: {
+        providers: {
+          pi: {
+            source: {
+              type: "npm",
+              packageName: "@trailstep/provider-pi",
+              spec: "@trailstep/provider-pi",
+            },
+            manifest: { id: "pi", displayName: "Pi" },
           },
-          manifest: { id: "pi", displayName: "Pi" },
         },
+        agents: { default: [{ provider: "pi" }] },
       },
-      agents: { default: [{ provider: "pi" }] },
+      providerSelection: "@trailstep/provider-pi",
     });
   });
 });

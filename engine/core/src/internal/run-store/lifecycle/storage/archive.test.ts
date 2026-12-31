@@ -889,7 +889,7 @@ describe("storage archive and restore", () => {
       "utf8",
     );
     const layoutSource = await readFile(
-      join(here, "../../../../contracts/trailstep/storage-layout.ts"),
+      join(here, "../../../../contracts/trailstep/storage/storage-layout.ts"),
       "utf8",
     );
 

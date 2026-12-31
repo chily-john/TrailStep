@@ -7,9 +7,23 @@ import { describe, expect, it } from "vitest";
 import type { Event } from "../../../contracts/events/events.types.js";
 import { resolveRunDirectory } from "../directory/directory.js";
 import { listRunSummaries } from "../summaries/summaries.js";
-import { createRunDirectory, readRunEvents, TRAILSTEP_GITIGNORE_BODY } from "./artifacts.js";
+import {
+  branchStatePath,
+  branchStatesDirPath,
+  createRunDirectory,
+  readRunEvents,
+  runStatePath,
+  TRAILSTEP_GITIGNORE_BODY,
+} from "./artifacts.js";
 
 describe("run directory creation", () => {
+  it("exposes run and branch state path helpers through the artifacts front door", () => {
+    const runDir = join("runs-root", "example-run");
+    expect(runStatePath(runDir)).toBe(join(runDir, "state.json"));
+    expect(branchStatesDirPath(runDir)).toBe(join(runDir, "branches"));
+    expect(branchStatePath(runDir, "root")).toBe(join(runDir, "branches", "root.state.json"));
+  });
+
   it("stages the first event line before returning a newly created run directory", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-run-storage-"));
 

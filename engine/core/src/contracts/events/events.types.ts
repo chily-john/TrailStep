@@ -8,6 +8,18 @@ import type { PlainObject } from "../../json/json.js";
  * runtime can both depend on it without importing each other. This module is
  * a leaf: it declares types only and imports nothing but the shape contract.
  */
+/** Current-cycle terminal workflow state shared by the classifier, storage gate and cleaners. */
+export type LifecycleTerminalState = "completed" | "failed" | "cancelled";
+
+/**
+ * Staged `workflow.started` payload. `runName` is the requested base run name
+ * before any collision suffix; legacy payloads may omit it and fall back to
+ * conservative `runId`/directory-stem matching.
+ */
+export interface WorkflowStartedPayload extends PlainObject {
+  readonly runName?: string;
+}
+
 export interface Event<TPayload extends PlainObject = PlainObject> {
   readonly id: string;
   readonly runId: string;

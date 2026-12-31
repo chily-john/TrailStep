@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -43,6 +43,46 @@ async function writeSavedFlow(
   await writeFile(
     join(dir, `${name}.json`),
     typeof descriptor === "string" ? descriptor : `${JSON.stringify(descriptor, null, 2)}\n`,
+    "utf8",
+  );
+}
+
+async function writeProjectReviewPackage(projectRoot: string): Promise<void> {
+  const packageDir = join(projectRoot, "node_modules", "@mountain", "flows");
+  await mkdir(packageDir, { recursive: true });
+  await writeFile(
+    join(projectRoot, "package.json"),
+    `${JSON.stringify({ name: "saved-flow-fixture-project", private: true, dependencies: { "@mountain/flows": "1.0.0" } }, null, 2)}\n`,
+    "utf8",
+  );
+  await writeFile(
+    join(packageDir, "package.json"),
+    `${JSON.stringify(
+      {
+        name: "@mountain/flows",
+        version: "1.0.0",
+        type: "module",
+        trailstep: { workflows: { projectReview: "./index.mjs#projectReview" } },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  await writeFile(
+    join(packageDir, "index.mjs"),
+    `const schema = {
+      validate: (value) => typeof value === 'object' && value !== null && !Array.isArray(value),
+      diagnostics: () => [],
+      assert: (value) => value,
+      jsonSchema: { type: 'object' },
+    };
+    export const projectReview = {
+      id: 'projectReview',
+      input: schema,
+      output: schema,
+      start: (input) => ({ kind: 'done', output: input }),
+    };`,
     "utf8",
   );
 }
@@ -96,14 +136,17 @@ describe("saved-flow resolver", () => {
     });
   });
 
-  it("resolves the repository's real .mountain/flows/review-suite.json saved flow", async () => {
+  it("resolves the repository's real .mountain/flows/review-suite.json saved flow with a self-contained package fixture", async () => {
     const repoRoot = join(import.meta.dirname, "../../../../../../");
-    const homeDir = await makeProject();
-    const resolved = await resolveWorkflowReference("flow://review-suite", {
-      cwd: repoRoot,
-      projectRoot: repoRoot,
-      homeDir,
-    });
+    const descriptorText = await readFile(
+      join(repoRoot, ".mountain", "flows", "review-suite.json"),
+      "utf8",
+    );
+    const projectRoot = await makeProject();
+    await writeProjectReviewPackage(projectRoot);
+    await writeSavedFlow(projectRoot, "review-suite", descriptorText);
+
+    const resolved = await resolveWorkflowReference("flow://review-suite", options(projectRoot));
 
     expect(resolved?.id).toBe("flow://review-suite");
     expect(resolved?.workflowRef).toEqual({

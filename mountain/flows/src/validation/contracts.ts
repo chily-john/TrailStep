@@ -11,6 +11,7 @@ import {
   type PersistedValidationInput,
   type PersistedVerificationResolution,
   VALIDATION_FAILURE_CODES,
+  VALIDATION_PATH_MAX_LENGTH,
   VALIDATION_STATE_KEYS,
   VALIDATION_TIERS,
   type ValidationTier,
@@ -21,8 +22,6 @@ import {
   surfaceContractStateMissingFailure,
   validatePersistedSurfaceResolution,
 } from "./surface-contract/surface-contract.js";
-
-const MAX_PATH_LENGTH = 4_096;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -66,7 +65,7 @@ export function normalizeValidationInput(
     if (
       typeof raw.targetCwd !== "string" ||
       raw.targetCwd.trim().length === 0 ||
-      raw.targetCwd.length > MAX_PATH_LENGTH
+      raw.targetCwd.length > VALIDATION_PATH_MAX_LENGTH
     ) {
       return invalidInput(
         "targetCwd must be a non-empty path string within the length bound.",
@@ -80,7 +79,7 @@ export function normalizeValidationInput(
     if (
       typeof raw.artifactsDir !== "string" ||
       raw.artifactsDir.trim().length === 0 ||
-      raw.artifactsDir.length > MAX_PATH_LENGTH
+      raw.artifactsDir.length > VALIDATION_PATH_MAX_LENGTH
     ) {
       return invalidInput(
         "artifactsDir must be a non-empty path string within the length bound.",

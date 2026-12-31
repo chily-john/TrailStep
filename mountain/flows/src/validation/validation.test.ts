@@ -717,4 +717,173 @@ describe("validation workflow", () => {
     expect(summaries).toContain("validation.surface");
     expect(summaries).not.toContain("validation_surface_contract_missing");
   });
+
+  it("replays corrupt or missing persisted input and plan as typed blocked output without re-reading .mountain", async () => {
+    type StateEdit = (state: Record<string, unknown>, cwd: string) => void;
+    const scenarios: Array<{
+      readonly label: string;
+      readonly expectedKey: string;
+      readonly expectedCode: string;
+      readonly edit: StateEdit;
+    }> = [
+      {
+        label: "input-corrupt",
+        expectedKey: "validation.input",
+        expectedCode: "validation_replay_state_invalid",
+        edit: (state) => {
+          state["validation.input"] = {
+            ok: true,
+            input: { targetCwd: "/tmp", tier: "bogus" },
+          };
+        },
+      },
+      {
+        label: "input-missing",
+        expectedKey: "validation.input",
+        expectedCode: "validation_replay_state_missing",
+        edit: (state) => {
+          delete state["validation.input"];
+        },
+      },
+      {
+        label: "plan-corrupt",
+        expectedKey: "validation.plan",
+        expectedCode: "validation_replay_state_invalid",
+        edit: (state) => {
+          const plan = state["validation.plan"];
+          if (typeof plan !== "object" || plan === null || Array.isArray(plan)) {
+            throw new Error("persisted plan fixture missing");
+          }
+          (plan as Record<string, unknown>).blockers = "not-an-array";
+        },
+      },
+      {
+        label: "plan-missing",
+        expectedKey: "validation.plan",
+        expectedCode: "validation_replay_state_missing",
+        edit: (state) => {
+          delete state["validation.plan"];
+        },
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const cwd = tmpProject(`trailstep-validation-replay-${scenario.label}-`);
+      await writeContract(cwd);
+      const failed = await failValidationRunAtCompletedStep({
+        cwd,
+        input: { tier: "focused" },
+        completedStepId: "plan-validation",
+        runName: `validation-replay-${scenario.label}`,
+      });
+      scenario.edit(failed.state, cwd);
+      await restoreFailedRunState({ cwd, runDir: failed.runDir, state: failed.state });
+
+      const resumed = await runWorkflow({
+        workflow: validation,
+        resume: { runDir: failed.runDir },
+        cwd,
+      });
+      expect(resumed.status, scenario.label).toBe("success");
+      if (resumed.status !== "success") continue;
+      expect(resumed.output.status, scenario.label).toBe("blocked");
+      expect(resumed.output.checks, scenario.label).toEqual([]);
+      const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
+      expect(summaries, scenario.label).toContain(scenario.expectedKey);
+      expect(summaries, scenario.label).toContain(scenario.expectedCode);
+    }
+  });
+
+  it("replays corrupt or missing persisted result as typed blocked output for non-runner provenance and malformed arrays", async () => {
+    type StateEdit = (state: Record<string, unknown>) => void;
+    const scenarios: Array<{
+      readonly label: string;
+      readonly expectedCode: string;
+      readonly edit: StateEdit;
+    }> = [
+      {
+        label: "result-non-runner-provenance",
+        expectedCode: "validation_replay_state_invalid",
+        edit: (state) => {
+          const result = state["validation.result"];
+          if (typeof result !== "object" || result === null || Array.isArray(result)) {
+            throw new Error("persisted result fixture missing");
+          }
+          (result as Record<string, unknown>).checks = [
+            { command: 'node -e "process.exit(0)"', passed: true, provenance: "cell" },
+          ];
+        },
+      },
+      {
+        label: "result-malformed-checks",
+        expectedCode: "validation_replay_state_invalid",
+        edit: (state) => {
+          const result = state["validation.result"];
+          if (typeof result !== "object" || result === null || Array.isArray(result)) {
+            throw new Error("persisted result fixture missing");
+          }
+          (result as Record<string, unknown>).checks = [
+            { command: "node -e ok", passed: "yes", provenance: "runner", extra: true },
+          ];
+        },
+      },
+      {
+        label: "result-malformed-findings",
+        expectedCode: "validation_replay_state_invalid",
+        edit: (state) => {
+          const result = state["validation.result"];
+          if (typeof result !== "object" || result === null || Array.isArray(result)) {
+            throw new Error("persisted result fixture missing");
+          }
+          (result as Record<string, unknown>).findings = [
+            { severity: "blocking", summary: "bad finding", extra: true },
+          ];
+        },
+      },
+      {
+        label: "result-missing-arrays",
+        expectedCode: "validation_replay_state_invalid",
+        edit: (state) => {
+          const result = state["validation.result"];
+          if (typeof result !== "object" || result === null || Array.isArray(result)) {
+            throw new Error("persisted result fixture missing");
+          }
+          delete (result as Record<string, unknown>).checks;
+        },
+      },
+      {
+        label: "result-missing",
+        expectedCode: "validation_replay_state_missing",
+        edit: (state) => {
+          delete state["validation.result"];
+        },
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const cwd = tmpProject(`trailstep-validation-replay-${scenario.label}-`);
+      await writeContract(cwd);
+      const failed = await failValidationRunAtCompletedStep({
+        cwd,
+        input: { tier: "focused" },
+        completedStepId: "run-validation",
+        runName: `validation-replay-${scenario.label}`,
+      });
+      scenario.edit(failed.state);
+      await restoreFailedRunState({ cwd, runDir: failed.runDir, state: failed.state });
+
+      const resumed = await runWorkflow({
+        workflow: validation,
+        resume: { runDir: failed.runDir },
+        cwd,
+      });
+      expect(resumed.status, scenario.label).toBe("success");
+      if (resumed.status !== "success") continue;
+      expect(resumed.output.status, scenario.label).toBe("blocked");
+      expect(resumed.output.checks, scenario.label).toEqual([]);
+      const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
+      expect(summaries, scenario.label).toContain("validation.result");
+      expect(summaries, scenario.label).toContain(scenario.expectedCode);
+    }
+  });
 });

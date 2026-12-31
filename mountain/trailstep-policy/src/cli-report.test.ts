@@ -394,8 +394,8 @@ describe("real registry", () => {
         total: 764,
         production: {
           total: 532,
-          value: 387,
-          type: 145,
+          value: 388,
+          type: 144,
         },
         test: 232,
         component: {
@@ -805,6 +805,11 @@ describe("real registry", () => {
     // -> 232). Aggregate files 1325 -> 1334 (production 889 -> 895, tests 435
     // -> 438), edges 4062 -> 4102 (production 2971 -> 3004: value 1966 -> 1992,
     // type 1005 -> 1012; test 1088 -> 1095).
+    // Final-review validation replay hardening converts the validation schema's
+    // verification-contract type import into a value import (for the shared
+    // command-key validator): flows production edges stay 532 but value 387 ->
+    // 388 and type 145 -> 144; aggregate stays 4102 files/edges with production
+    // value 1992 -> 1993 and type 1012 -> 1011.
     expect(report.scorecard.files).toEqual({
       total: 1334,
       production: 895,
@@ -813,7 +818,7 @@ describe("real registry", () => {
     });
     expect(report.scorecard.edges).toEqual({
       total: 4102,
-      production: { total: 3004, value: 1992, type: 1012 },
+      production: { total: 3004, value: 1993, type: 1011 },
       test: 1095,
       component: { total: 3, value: 2, type: 1 },
     });

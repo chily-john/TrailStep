@@ -20,9 +20,13 @@ import {
   VALIDATION_FAILURE_CODES,
   VALIDATION_STATE_KEYS,
   type ValidationExecutionResult,
+  type ValidationFinding,
   type ValidationInput,
   type ValidationOutput,
   type ValidationPlan,
+  validatePersistedValidationInput,
+  validatePersistedValidationPlan,
+  validatePersistedValidationResult,
   validationFinding,
 } from "./schema.js";
 
@@ -35,6 +39,68 @@ function replayFinding(stepId: string, key: string): ValidationOutput["findings"
       requiredFix: "Start a fresh validation run so each step persists its resolution and result.",
     },
   );
+}
+
+function replayInvalidFinding(
+  stepId: string,
+  key: string,
+  reason: string,
+): ValidationOutput["findings"][number] {
+  return validationFinding(
+    `${VALIDATION_FAILURE_CODES.replayStateInvalid}: Step "${stepId}" has a corrupt persisted "${key}" state (${reason}).`,
+    {
+      requiredFix:
+        "Start a fresh validation run so each step persists its validated input, plan and result.",
+    },
+  );
+}
+
+function persistedInputForReplay(value: unknown, stepId: string): PersistedValidationInput {
+  if (value === undefined) {
+    return { ok: false, finding: replayFinding(stepId, VALIDATION_STATE_KEYS.input) };
+  }
+  const validated = validatePersistedValidationInput(value);
+  if (!validated.valid) {
+    return {
+      ok: false,
+      finding: replayInvalidFinding(stepId, VALIDATION_STATE_KEYS.input, validated.reason),
+    };
+  }
+  return validated.value;
+}
+
+type ReplayPlanRead =
+  | { readonly ok: true; readonly plan: ValidationPlan }
+  | { readonly ok: false; readonly finding: ValidationFinding };
+
+function persistedPlanForReplay(value: unknown): ReplayPlanRead {
+  if (value === undefined) {
+    return { ok: false, finding: replayFinding("plan-validation", VALIDATION_STATE_KEYS.plan) };
+  }
+  const validated = validatePersistedValidationPlan(value);
+  if (!validated.valid) {
+    return {
+      ok: false,
+      finding: replayInvalidFinding(
+        "plan-validation",
+        VALIDATION_STATE_KEYS.plan,
+        validated.reason,
+      ),
+    };
+  }
+  return { ok: true, plan: validated.value };
+}
+
+function failedValidationResult(findings: readonly ValidationFinding[]): ValidationExecutionResult {
+  return { checks: [], findings: [...findings], commands: [], artifacts: [] };
+}
+
+function surfaceFailureFinding(surface: PersistedSurfaceResolution): ValidationFinding | undefined {
+  if (surface.ok) return undefined;
+  return validationFinding(`${surface.failure.code}: ${surface.failure.message}`, {
+    ...(surface.failure.path === undefined ? {} : { file: surface.failure.path }),
+    requiredFix: "Start a fresh validation run so the surface contract resolution is persisted.",
+  });
 }
 
 function missingVerificationResolution(): VerificationContractFailure {
@@ -63,10 +129,11 @@ const loadVerificationStepFactory: StepFactory<ValidationInput, NextInput> = ste
   .do(async (input: ValidationInput) => {
     let storedInput: PersistedValidationInput;
     if (state.isReplayingCompletedStep) {
-      storedInput = (await state.get<PersistedValidationInput>(VALIDATION_STATE_KEYS.input)) ?? {
-        ok: false,
-        finding: replayFinding("load-verification", VALIDATION_STATE_KEYS.input),
-      };
+      storedInput = persistedInputForReplay(
+        await state.get<unknown>(VALIDATION_STATE_KEYS.input),
+        "load-verification",
+      );
+      await state.set(VALIDATION_STATE_KEYS.input, storedInput);
     } else {
       storedInput = normalizeValidationInput(input, defaultValidationCwd());
       await state.set(VALIDATION_STATE_KEYS.input, storedInput);
@@ -89,8 +156,10 @@ const loadSurfaceContractStep: StepFactory<NextInput, NextInput> = step({
 })
   .display(() => "Loading optional .mountain/validation.json surface contract")
   .do(async () => {
-    const storedInput = await state.get<PersistedValidationInput>(VALIDATION_STATE_KEYS.input);
-    if (!state.isReplayingCompletedStep && storedInput?.ok === false) {
+    const rawStoredInput = await state.get<unknown>(VALIDATION_STATE_KEYS.input);
+    const storedInput = persistedInputForReplay(rawStoredInput, "load-surface-contract");
+    await state.set(VALIDATION_STATE_KEYS.input, storedInput);
+    if (storedInput?.ok === false) {
       await state.set(VALIDATION_STATE_KEYS.surface, {
         ok: true,
         present: false,
@@ -121,17 +190,29 @@ const planValidationStep: StepFactory<NextInput, NextInput> = step({
   })
   .do(async () => {
     if (state.isReplayingCompletedStep) {
-      const persistedPlan = await state.get<ValidationPlan>(VALIDATION_STATE_KEYS.plan);
-      if (persistedPlan !== undefined) {
-        return runValidationStep({});
+      const storedInput = persistedInputForReplay(
+        await state.get<unknown>(VALIDATION_STATE_KEYS.input),
+        "plan-validation",
+      );
+      await state.set(VALIDATION_STATE_KEYS.input, storedInput);
+      const persistedPlan = persistedPlanForReplay(
+        await state.get<unknown>(VALIDATION_STATE_KEYS.plan),
+      );
+      const surface = await readPersistedSurfaceResolution("plan-validation");
+      const surfaceFinding = surfaceFailureFinding(surface);
+      if (!storedInput.ok || !persistedPlan.ok || surfaceFinding !== undefined) {
+        const findings: ValidationFinding[] = [];
+        if (!storedInput.ok) findings.push(storedInput.finding);
+        if (!persistedPlan.ok) findings.push(persistedPlan.finding);
+        if (surfaceFinding !== undefined) findings.push(surfaceFinding);
+        await state.set(VALIDATION_STATE_KEYS.result, failedValidationResult(findings));
       }
+      return runValidationStep({});
     }
-    const storedInput = (await state.get<PersistedValidationInput>(
-      VALIDATION_STATE_KEYS.input,
-    )) ?? {
-      ok: false,
-      finding: replayFinding("plan-validation", VALIDATION_STATE_KEYS.input),
-    };
+    const storedInput = persistedInputForReplay(
+      await state.get<unknown>(VALIDATION_STATE_KEYS.input),
+      "plan-validation",
+    );
     const verification = (await state.get<PersistedVerificationResolution>(
       VALIDATION_STATE_KEYS.verification,
     )) ?? {
@@ -158,33 +239,44 @@ const runValidationStep: StepFactory<NextInput, NextInput> = step({
 })
   .display(() => "Running deterministic validation plan")
   .do(async () => {
+    const storedInput = persistedInputForReplay(
+      await state.get<unknown>(VALIDATION_STATE_KEYS.input),
+      "run-validation",
+    );
+    if (!storedInput.ok) {
+      await state.set(VALIDATION_STATE_KEYS.result, failedValidationResult([storedInput.finding]));
+      return reportValidationStep({});
+    }
+    const planRead = persistedPlanForReplay(await state.get<unknown>(VALIDATION_STATE_KEYS.plan));
+    if (!planRead.ok) {
+      await state.set(VALIDATION_STATE_KEYS.result, failedValidationResult([planRead.finding]));
+      return reportValidationStep({});
+    }
     if (state.isReplayingCompletedStep) {
-      const persistedResult = await state.get<ValidationExecutionResult>(
-        VALIDATION_STATE_KEYS.result,
-      );
+      const persistedResult = await state.get<unknown>(VALIDATION_STATE_KEYS.result);
       if (persistedResult !== undefined) {
+        const validated = validatePersistedValidationResult(persistedResult);
+        if (validated.valid) {
+          return reportValidationStep({});
+        }
+        await state.set(
+          VALIDATION_STATE_KEYS.result,
+          failedValidationResult([
+            replayInvalidFinding("run-validation", VALIDATION_STATE_KEYS.result, validated.reason),
+          ]),
+        );
         return reportValidationStep({});
       }
-      const missing: ValidationExecutionResult = {
-        checks: [],
-        findings: [replayFinding("run-validation", VALIDATION_STATE_KEYS.result)],
-        commands: [],
-        artifacts: [],
-      };
-      await state.set(VALIDATION_STATE_KEYS.result, missing);
+      await state.set(
+        VALIDATION_STATE_KEYS.result,
+        failedValidationResult([replayFinding("run-validation", VALIDATION_STATE_KEYS.result)]),
+      );
       return reportValidationStep({});
     }
 
-    const plan = await state.get<ValidationPlan>(VALIDATION_STATE_KEYS.plan);
+    const plan = planRead.plan;
     let result: ValidationExecutionResult;
-    if (plan === undefined) {
-      result = {
-        checks: [],
-        findings: [replayFinding("run-validation", VALIDATION_STATE_KEYS.plan)],
-        commands: [],
-        artifacts: [],
-      };
-    } else if (plan.blockers.length > 0) {
+    if (plan.blockers.length > 0) {
       result = { checks: [], findings: [...plan.blockers], commands: [], artifacts: [] };
     } else {
       const verification = await state.get<PersistedVerificationResolution>(
@@ -250,18 +342,36 @@ const reportValidationStep: StepFactory<NextInput, NextInput> = step({
 })
   .display(() => "Reporting validation result")
   .do(async () => {
-    if (state.isReplayingCompletedStep) {
-      const persistedOutput = await state.get<ValidationOutput>(VALIDATION_STATE_KEYS.output);
-      if (persistedOutput !== undefined) {
-        return done(persistedOutput);
+    const storedInput = persistedInputForReplay(
+      await state.get<unknown>(VALIDATION_STATE_KEYS.input),
+      "report-validation",
+    );
+    const planRead = persistedPlanForReplay(await state.get<unknown>(VALIDATION_STATE_KEYS.plan));
+    const replayFindings: ValidationFinding[] = [];
+    if (!storedInput.ok) replayFindings.push(storedInput.finding);
+    if (!planRead.ok) replayFindings.push(planRead.finding);
+    let result: ValidationExecutionResult;
+    if (replayFindings.length > 0) {
+      result = failedValidationResult(replayFindings);
+    } else {
+      const persistedResult = await state.get<unknown>(VALIDATION_STATE_KEYS.result);
+      if (persistedResult === undefined) {
+        result = failedValidationResult([
+          replayFinding("report-validation", VALIDATION_STATE_KEYS.result),
+        ]);
+      } else {
+        const validated = validatePersistedValidationResult(persistedResult);
+        result = validated.valid
+          ? validated.value
+          : failedValidationResult([
+              replayInvalidFinding(
+                "report-validation",
+                VALIDATION_STATE_KEYS.result,
+                validated.reason,
+              ),
+            ]);
       }
     }
-    const result = (await state.get<ValidationExecutionResult>(VALIDATION_STATE_KEYS.result)) ?? {
-      checks: [],
-      findings: [replayFinding("report-validation", VALIDATION_STATE_KEYS.result)],
-      commands: [],
-      artifacts: [],
-    };
     const findings = [...result.findings];
     if (
       result.checks.length === 0 &&

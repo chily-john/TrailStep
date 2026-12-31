@@ -177,3 +177,29 @@ export interface ManagedCommandResult {
   readonly output: string;
   readonly truncated: boolean;
 }
+
+/** Current bounded capture of a live managed process. */
+export interface ManagedProcessOutput {
+  readonly stdout: string;
+  readonly stderr: string;
+  /** Interleaved stdout+stderr in arrival order, bounded like the individual streams. */
+  readonly output: string;
+  readonly truncated: boolean;
+}
+
+/**
+ * Handle for one long-lived managed process started with `startManagedProcess`.
+ * The handle owns the child's process tree: `terminate()` kills the whole group
+ * and resolves only after the direct child has exited, and `waitForExit()`
+ * settles with the same result shape as `runManagedCommand`.
+ */
+export interface ManagedProcessHandle {
+  readonly pid: number | undefined;
+  readonly exited: boolean;
+  /** Bounded output captured so far; safe to poll while the process runs. */
+  readOutput(): ManagedProcessOutput;
+  /** Resolves when the direct child closes; rejects on spawn failure. */
+  waitForExit(): Promise<ManagedCommandResult>;
+  /** Terminates the child process tree and waits for the direct child to exit. Idempotent. */
+  terminate(): Promise<void>;
+}

@@ -14,4 +14,4 @@ export {
   withBoundedSettlement,
 } from "./child-process-termination.js";
 export { trackLiveChild } from "./live-children.js";
-export { runManagedCommand } from "./managed-command.js";
+export { runManagedCommand, startManagedProcess } from "./managed-command.js";

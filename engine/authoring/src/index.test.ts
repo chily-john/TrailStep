@@ -22,9 +22,12 @@ import {
   jsonSchema,
   type ManagedCommandRequest,
   type ManagedCommandResult,
+  type ManagedProcessHandle,
+  type ManagedProcessOutput,
   notify,
   type RunnableContinuationNode,
   runManagedCommand,
+  startManagedProcess,
   state,
   step,
   subPrompt,
@@ -206,6 +209,14 @@ describe("@trailstep/authoring surface lock", () => {
     const result = null as unknown as ManagedCommandResult;
     expect(request).toBeNull();
     expect(result).toBeNull();
+  });
+
+  it("re-exports startManagedProcess and its handle contracts from the core authoring namespace", () => {
+    expect(startManagedProcess).toBe(coreAuthoring.startManagedProcess);
+    const handle = null as unknown as ManagedProcessHandle;
+    const output = null as unknown as ManagedProcessOutput;
+    expect(handle).toBeNull();
+    expect(output).toBeNull();
   });
 
   it(

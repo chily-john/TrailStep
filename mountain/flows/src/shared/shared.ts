@@ -22,3 +22,9 @@ export type {
   WorkflowRoutes,
 } from "./workflows.js";
 export { workflows } from "./workflows.js";
+
+// Staged surface validation modules: imported by the validation workflow slice.
+// Keep their modules reachable from the package entry without widening the
+// public workflow export surface until that workflow is registered.
+import "./surface-contract/surface-contract.js";
+import "./validation/validation.js";

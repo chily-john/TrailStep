@@ -78,6 +78,16 @@ describe("@trailstep/core public API", () => {
     expectTypeOnly<PublicManagedCommandResult>();
   });
 
+  it("exposes startManagedProcess and its handle contracts on the authoring namespace", () => {
+    expect(authoring.startManagedProcess).toBeTypeOf("function");
+    expect("startManagedProcess" in core).toBe(false);
+
+    type PublicManagedProcessHandle = authoring.ManagedProcessHandle;
+    type PublicManagedProcessOutput = authoring.ManagedProcessOutput;
+    expectTypeOnly<PublicManagedProcessHandle>();
+    expectTypeOnly<PublicManagedProcessOutput>();
+  });
+
   it("exports named types for exported functions and referenced public contracts", () => {
     type PublicStartAgentHeartbeatOptions = import("./index.js").StartAgentHeartbeatOptions;
     type PublicAgentStepRequestConfig = import("./index.js").AgentStepRequestConfig;

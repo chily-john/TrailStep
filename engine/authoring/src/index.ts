@@ -46,6 +46,8 @@ export type FailNode = authoring.FailNode;
 export type Failure = authoring.Failure;
 export type ManagedCommandRequest = authoring.ManagedCommandRequest;
 export type ManagedCommandResult = authoring.ManagedCommandResult;
+export type ManagedProcessHandle = authoring.ManagedProcessHandle;
+export type ManagedProcessOutput = authoring.ManagedProcessOutput;
 export type NotifyApi = authoring.NotifyApi;
 export type NotifyArtifact = authoring.NotifyArtifact;
 export type ParallelNode<TOutput extends PlainObject = PlainObject> =
@@ -212,6 +214,8 @@ export function document(content: string): Promise<Document> {
 }
 export const runManagedCommand: (request: ManagedCommandRequest) => Promise<ManagedCommandResult> =
   authoring.runManagedCommand;
+export const startManagedProcess: (request: ManagedCommandRequest) => ManagedProcessHandle =
+  authoring.startManagedProcess;
 export function isAbsoluteDoneNode(value: unknown): value is AbsoluteDoneNode {
   return authoring.isAbsoluteDoneNode(value);
 }

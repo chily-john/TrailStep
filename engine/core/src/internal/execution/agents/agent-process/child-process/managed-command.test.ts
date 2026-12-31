@@ -10,6 +10,7 @@ import { authoring } from "../../../../../index.js";
 import { liveChildCount } from "./live-children.js";
 
 const runManagedCommand = authoring.runManagedCommand;
+const startManagedProcess = authoring.startManagedProcess;
 
 const node = process.execPath;
 
@@ -322,6 +323,76 @@ process.stdout.write(stdout, () => {
       }),
     ).rejects.toMatchObject({ code: "ENOENT" });
     await expect(runManagedCommand({ argv: [], cwd })).rejects.toThrow(/non-empty argv/);
+    expect(liveChildCount()).toBe(0);
+  });
+
+  it("starts a long-lived managed process that exposes bounded output before exit", async () => {
+    const cwd = tmpDir("trailstep-managed-start-");
+    const GrandchildScript = `
+const { spawn } = require("node:child_process");
+const { writeFileSync } = require("node:fs");
+const grandchild = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+  stdio: "ignore",
+});
+writeFileSync(process.argv[1], String(grandchild.pid));
+process.stdout.write("READY");
+setInterval(() => {}, 1000);
+`;
+    const pidFile = join(cwd, "grandchild.pid");
+    let grandchildPid: number | undefined;
+    const handle = startManagedProcess({
+      argv: [node, "-e", GrandchildScript, pidFile],
+      cwd,
+      timeoutMs: 10_000,
+    });
+    try {
+      const deadline = Date.now() + 5_000;
+      while (!handle.readOutput().stdout.includes("READY") && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(handle.readOutput().stdout).toContain("READY");
+      expect(handle.exited).toBe(false);
+      expect(handle.pid).toBeGreaterThan(0);
+      grandchildPid = Number(await waitForFile(pidFile));
+      await handle.terminate();
+      await handle.waitForExit();
+      expect(handle.exited).toBe(true);
+      expect(await waitForPidGone(grandchildPid)).toBe(true);
+      expect(liveChildCount()).toBe(0);
+    } finally {
+      await handle.terminate().catch(() => undefined);
+      forceKillPid(grandchildPid);
+    }
+  });
+
+  it("returns an already-settled handle for a pre-aborted start without spawning", async () => {
+    const cwd = tmpDir("trailstep-managed-start-preaborted-");
+    const marker = join(cwd, "ran.txt");
+    const controller = new AbortController();
+    controller.abort();
+    const handle = startManagedProcess({
+      argv: [node, "-e", "require('node:fs').writeFileSync(process.argv[1], 'ran')", marker],
+      cwd,
+      signal: controller.signal,
+    });
+    expect(handle.exited).toBe(true);
+    expect(handle.pid).toBeUndefined();
+    expect(handle.readOutput()).toEqual({ stdout: "", stderr: "", output: "", truncated: false });
+    const result = await handle.waitForExit();
+    expect(result.aborted).toBe(true);
+    expect(existsSync(marker)).toBe(false);
+    await handle.terminate();
+    expect(liveChildCount()).toBe(0);
+  });
+
+  it("rejects waitForExit on spawn failure and releases live tracking", async () => {
+    const cwd = tmpDir("trailstep-managed-start-spawn-failure-");
+    const handle = startManagedProcess({
+      argv: ["/nonexistent/trailstep-managed-start-binary"],
+      cwd,
+    });
+    await expect(handle.waitForExit()).rejects.toMatchObject({ code: "ENOENT" });
+    expect(handle.exited).toBe(true);
     expect(liveChildCount()).toBe(0);
   });
 });

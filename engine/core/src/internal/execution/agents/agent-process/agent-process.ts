@@ -7,7 +7,7 @@
 // dispatch, and the working-agent targets — use this module, never a child
 // family's private file.
 
-export { runManagedCommand } from "./child-process/child-process.js";
+export { runManagedCommand, startManagedProcess } from "./child-process/child-process.js";
 export { renderCustomProviderArgs } from "./custom-provider/custom-provider.js";
 export {
   type LaunchInteractiveAgentTargetOptions,

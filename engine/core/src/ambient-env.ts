@@ -29,8 +29,12 @@ import { resolveCliCommandForSpawn as resolveCliCommandForSpawnInternal } from "
 import type {
   ManagedCommandRequest,
   ManagedCommandResult,
+  ManagedProcessHandle,
 } from "./contracts/process/process.types.js";
-import { runManagedCommand as runManagedCommandInternal } from "./internal/execution/agents/agent-process/agent-process.js";
+import {
+  runManagedCommand as runManagedCommandInternal,
+  startManagedProcess as startManagedProcessInternal,
+} from "./internal/execution/agents/agent-process/agent-process.js";
 
 type ProcessEnvironment = Readonly<Record<string, string | undefined>>;
 
@@ -82,6 +86,11 @@ export async function runManagedCommand(
 ): Promise<ManagedCommandResult> {
   const env = overlayAmbientEnv(request.env);
   return await runManagedCommandInternal(env === undefined ? request : { ...request, env });
+}
+
+export function startManagedProcess(request: ManagedCommandRequest): ManagedProcessHandle {
+  const env = overlayAmbientEnv(request.env);
+  return startManagedProcessInternal(env === undefined ? request : { ...request, env });
 }
 
 export async function resolveCliCommandForSpawn(

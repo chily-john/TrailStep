@@ -2,8 +2,7 @@ import type { AgentCellProfileId } from "./schema.js";
 
 /**
  * Single home for the observation and use-validation philosophy shared by
- * agent-cell prompts, the orchestrator conductor prompt, and future
- * review/implementation-loop/retro workflows.
+ * agent-cell, orchestrator, project-review, retro, and implementation-loop prompts.
  */
 export function observationGuidance(profile: AgentCellProfileId = "general"): string {
   const common = [
@@ -39,6 +38,11 @@ export function observationGuidance(profile: AgentCellProfileId = "general"): st
   }
 }
 
+/**
+ * Renders only for profiles that observe/use a surface (general, implementer,
+ * reviewer, validator); explorer, planner, and plan-reviewer intentionally get
+ * no section — update this check when a profile is added.
+ */
 export function observationGuidanceSection(profile: AgentCellProfileId): string | undefined {
   if (
     profile !== "general" &&

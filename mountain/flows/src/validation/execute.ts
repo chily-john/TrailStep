@@ -187,7 +187,12 @@ export async function executeValidationPlan(
           outcome.status === "excluded"
             ? `${VALIDATION_FAILURE_CODES.commandUnavailable}: verification command "${outcome.key}" is excluded from deterministic verification and was not executed.`
             : `${VALIDATION_FAILURE_CODES.commandUnavailable}: verification command "${outcome.key}" is unavailable.`,
-          { requiredFix: `Declare commands.${outcome.key} in .mountain/verification.json.` },
+          {
+            requiredFix:
+              outcome.status === "excluded"
+                ? `Use a deterministic verification key (edit, focusedTests, fullGate, or realSurface); ${outcome.key} is a writing key excluded from deterministic validation.`
+                : `Declare commands.${outcome.key} in .mountain/verification.json.`,
+          },
         ),
       );
       continue;

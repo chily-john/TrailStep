@@ -9,7 +9,7 @@ import {
   SURFACE_CONTRACT_PATH,
 } from "./surface-contract.js";
 
-const STEP_ID = "load-surface-contract";
+const STEP_ID = "load-project-contracts";
 
 function validDocument(): Record<string, unknown> {
   return {

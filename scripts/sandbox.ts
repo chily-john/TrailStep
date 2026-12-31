@@ -10,11 +10,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ArchInventoryApi } from "./arch-inventory.js";
 
 // Ephemeral full-project repro: builds a fresh sandbox project under the OS
-// tmpdir, drives the local CLI build (never a global `trailstep`) through
-// init -> fixture workflow -> workflows list -> run -> output -> doctor -> MCP
-// listTools, verifying artifacts at every stage. The sandbox is deleted on
-// success unless --keep is passed, and always kept (with its path printed) on
-// failure.
+// tmpdir, drives the local CLI build (never a global `trailstep`) through the
+// stages registered at the bottom runner: init or --skip-init stub config,
+// fixture workflow, workflows list, run, output, wait/answer/continue, failure,
+// optional agent, validation-focused, implementation-loop-fail-fast, doctor,
+// MCP listTools, and dashboard, verifying artifacts at every stage. The
+// sandbox is deleted on success unless --keep is passed, and always kept (with
+// its path printed) on failure.
 //
 // Isolation mirrors engine/cli/src/test/setup-clean-env.ts: HOME/USERPROFILE
 // point into the sandbox and TRAILSTEP_* variables are stripped. The CLI has no

@@ -96,6 +96,35 @@ describe("saved-flow resolver", () => {
     });
   });
 
+  it("resolves the repository's real .mountain/flows/review-suite.json saved flow", async () => {
+    const repoRoot = join(import.meta.dirname, "../../../../../../");
+    const homeDir = await makeProject();
+    const resolved = await resolveWorkflowReference("flow://review-suite", {
+      cwd: repoRoot,
+      projectRoot: repoRoot,
+      homeDir,
+    });
+
+    expect(resolved?.id).toBe("flow://review-suite");
+    expect(resolved?.workflowRef).toEqual({
+      kind: "saved-flow",
+      name: "review-suite",
+      exportName: "review-suite",
+    });
+    const stages = resolved?.composition?.stages ?? [];
+    expect(stages.map((stage) => stage.stageId)).toEqual(["architecture", "docs", "bug-hunt"]);
+    expect(stages.map((stage) => stage.ref)).toEqual([
+      "@mountain/flows#projectReview",
+      "@mountain/flows#projectReview",
+      "@mountain/flows#projectReview",
+    ]);
+    expect(stages.map((stage) => stage.resolvedWorkflowId)).toEqual([
+      "@mountain/flows#projectReview",
+      "@mountain/flows#projectReview",
+      "@mountain/flows#projectReview",
+    ]);
+  });
+
   it("reports saved_flow_not_found with bounded suggestions and a recovery hint", async () => {
     const projectRoot = await makeProject();
     await writeStageWorkflow(projectRoot, "stage");

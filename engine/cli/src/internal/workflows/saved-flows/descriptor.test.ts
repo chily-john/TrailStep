@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { describe, expect, it } from "vitest";
 
 import { CliCommandError } from "../../command-contract/command-contract.js";
@@ -273,5 +275,61 @@ describe("saved flow descriptor validation", () => {
       mapped: { [FROM]: "input.scope" },
       literal: { nested: { [FROM]: "input.nested" }, list: [{ [FROM]: "steps.missing" }] },
     });
+  });
+});
+
+function directReferenceExpressions(
+  mapping: Readonly<Record<string, unknown>> | undefined,
+): readonly string[] {
+  if (mapping === undefined) {
+    return [];
+  }
+  const expressions: string[] = [];
+  for (const value of Object.values(mapping)) {
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.keys(value).length === 1 &&
+      typeof (value as Record<string, unknown>)[FROM] === "string"
+    ) {
+      expressions.push((value as Record<string, string>)[FROM] ?? "");
+    }
+  }
+  return expressions;
+}
+
+describe("TrailStep project saved flow", () => {
+  it("loads and validates the real .mountain/flows/review-suite.json descriptor", async () => {
+    const text = await readFile(
+      new URL("../../../../../../.mountain/flows/review-suite.json", import.meta.url),
+      "utf8",
+    );
+    const descriptor = parseSavedFlowDescriptor(text, { name: "review-suite" });
+
+    expect(descriptor.schemaVersion).toBe(1);
+    expect(descriptor.description.length).toBeGreaterThan(0);
+    expect(descriptor.steps.map((step) => step.id)).toEqual(["architecture", "docs", "bug-hunt"]);
+    expect(new Set(descriptor.steps.map((step) => step.id)).size).toBe(descriptor.steps.length);
+    expect(descriptor.steps.map((step) => step.use)).toEqual([
+      "@mountain/flows#projectReview",
+      "@mountain/flows#projectReview",
+      "@mountain/flows#projectReview",
+    ]);
+    expect(descriptor.steps.map((step) => step.input?.family)).toEqual([
+      "architecture",
+      "docs",
+      "bug-hunt",
+    ]);
+    expect(descriptor.output).toBeUndefined();
+
+    const schema = descriptor.inputSchema as
+      | { readonly properties?: Readonly<Record<string, unknown>> }
+      | undefined;
+    const advertised = Object.keys(schema?.properties ?? {});
+    expect(advertised).toEqual(["scope"]);
+    for (const step of descriptor.steps) {
+      expect(directReferenceExpressions(step.input)).toContain("input.scope");
+    }
   });
 });

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "description": "Runs bounded project-review passes across architecture, docs and bug-hunt families over one shared scope.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "scope": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000,
+        "description": "Required non-empty description of what the review suite covers."
+      }
+    },
+    "required": ["scope"],
+    "additionalProperties": false
+  },
+  "steps": [
+    {
+      "id": "architecture",
+      "use": "@mountain/flows#projectReview",
+      "input": {
+        "family": "architecture",
+        "scope": { "$from": "input.scope" }
+      }
+    },
+    {
+      "id": "docs",
+      "use": "@mountain/flows#projectReview",
+      "input": {
+        "family": "docs",
+        "scope": { "$from": "input.scope" }
+      }
+    },
+    {
+      "id": "bug-hunt",
+      "use": "@mountain/flows#projectReview",
+      "input": {
+        "family": "bug-hunt",
+        "scope": { "$from": "input.scope" }
+      }
+    }
+  ]
+}

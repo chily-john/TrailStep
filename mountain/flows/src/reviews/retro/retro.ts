@@ -13,11 +13,11 @@ export const retro = defineWorkflow<RetroInput, RetroOutput>({
   inputShape: retroInput,
   outputShape: retroOutput,
   agents: {
-    retroAnalyst: {
+    reviewer: {
       size: "large",
       thinking: "high",
       description:
-        "Analyses bounded run evidence and project-owned flows to propose typed refinements.",
+        "Analyses bounded run evidence and project-owned flows to propose typed retrospective observations and refinements.",
     },
   },
   start(input) {

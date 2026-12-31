@@ -159,7 +159,7 @@ const analyzeStep: StepFactory<RetroPromptInput, RetroAnalysis> = step({
       `Running retro analysis: ${(input as RetroPromptInput).input.scope ?? "recent runs"}`,
   )
   .prompt<RetroPromptInput, RetroAnalysis>(retroPrompt, {
-    agent: "retroAnalyst",
+    agent: "reviewer",
     mode: "working",
     output: retroAnalysisShape,
   })

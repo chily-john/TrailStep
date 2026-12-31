@@ -415,8 +415,7 @@ The workflows declare role defaults so TrailStep can target different kinds of a
 - **grillingAgent**: clarifies vague requests interactively.
 - **featureWriter**: turns the request/conversation into a standalone feature document.
 - **planner**: creates or improves an architecture-aware implementation strategy.
-- **reviewer**: reviews implementation strategies before story slicing and runs read-only project review families.
-- **retroAnalyst**: analyzes bounded run-evidence digests and project-owned flows to propose typed observations and refinements without editing project files.
+- **reviewer**: reviews implementation strategies before story slicing and runs read-only project review families and bounded retrospective analysis of run-evidence digests and project-owned flows to propose typed observations and refinements without editing project files.
 - **slicer**: turns the reviewed strategy into implementation-ready stories.
 - **testWriter**: writes red tests for the active story.
 - **storyImplementer**: implements one story at a time until validation passes.

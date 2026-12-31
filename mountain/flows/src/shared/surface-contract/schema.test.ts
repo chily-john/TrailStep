@@ -3,6 +3,7 @@ import {
   SURFACE_CONTRACT_FAILURE_CODES,
   SURFACE_CONTRACT_LIMITS,
   SURFACE_CONTRACT_PATH,
+  surfaceContractStateInvalidFailure,
   validateSurfaceContractDocument,
 } from "./surface-contract.js";
 
@@ -62,6 +63,28 @@ function expectInvalid(value: unknown, expected: Record<string, unknown>): void 
     ...expected,
   });
 }
+
+describe("surfaceContractStateInvalidFailure", () => {
+  it("builds a typed state-invalid failure with reason and optional field", () => {
+    const failure = surfaceContractStateInvalidFailure(
+      "plan-validation",
+      "empty_object",
+      "contract.surfaces",
+    );
+    expect(failure).toMatchObject({
+      code: SURFACE_CONTRACT_FAILURE_CODES.stateInvalid,
+      details: {
+        stepId: "plan-validation",
+        reason: "empty_object",
+        field: "contract.surfaces",
+      },
+      path: SURFACE_CONTRACT_PATH,
+      stepId: "plan-validation",
+    });
+    expect(failure.message).toContain("empty_object");
+    expect(failure.message).toContain("contract.surfaces");
+  });
+});
 
 describe("validateSurfaceContractDocument", () => {
   it("accepts a complete schemaVersion-1 document and applies defaults", () => {

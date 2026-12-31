@@ -278,8 +278,8 @@ describe("real registry", () => {
         total: 1832,
         production: {
           total: 1388,
-          value: 826,
-          type: 562,
+          value: 827,
+          type: 561,
         },
         test: 444,
         component: {

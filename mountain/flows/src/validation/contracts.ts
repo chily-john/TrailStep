@@ -166,26 +166,32 @@ export async function resolveValidationVerification(
  * contract is `{ ok: true, present: false }`; malformed content fails closed.
  * Replay reads only the persisted resolution.
  */
+export async function readPersistedSurfaceResolution(
+  stepId: string,
+): Promise<PersistedSurfaceResolution> {
+  const persisted = await state.get<unknown>(VALIDATION_STATE_KEYS.surface);
+  if (persisted === undefined) {
+    return {
+      ok: false,
+      failure: surfaceContractStateMissingFailure({
+        stepId,
+        missingKeys: [VALIDATION_STATE_KEYS.surface],
+      }),
+    };
+  }
+  const validated = validatePersistedSurfaceResolution(persisted, stepId);
+  if (!validated.ok) {
+    return { ok: false, failure: validated.failure };
+  }
+  return validated.resolution;
+}
+
 export async function resolveValidationSurfaceContract(
   projectDirectory: string,
   stepId: string,
 ): Promise<PersistedSurfaceResolution> {
   if (state.isReplayingCompletedStep) {
-    const persisted = await state.get<unknown>(VALIDATION_STATE_KEYS.surface);
-    if (persisted === undefined) {
-      return {
-        ok: false,
-        failure: surfaceContractStateMissingFailure({
-          stepId,
-          missingKeys: [VALIDATION_STATE_KEYS.surface],
-        }),
-      };
-    }
-    const validated = validatePersistedSurfaceResolution(persisted, stepId);
-    if (!validated.ok) {
-      return { ok: false, failure: validated.failure };
-    }
-    return validated.resolution;
+    return await readPersistedSurfaceResolution(stepId);
   }
 
   const resolved = await loadSurfaceContract({ projectDirectory, stepId });

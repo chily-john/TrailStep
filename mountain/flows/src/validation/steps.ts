@@ -1,8 +1,4 @@
 import { done, notify, type StepFactory, state, step } from "@trailstep/authoring";
-import {
-  SURFACE_CONTRACT_FAILURE_CODES,
-  type SurfaceContractFailure,
-} from "../shared/surface-contract/surface-contract.js";
 import { VALIDATION_LIMITS } from "../shared/validation/validation.js";
 import {
   VERIFICATION_CONTRACT_FAILURE_CODES,
@@ -11,6 +7,7 @@ import {
 import {
   defaultValidationCwd,
   normalizeValidationInput,
+  readPersistedSurfaceResolution,
   resolveValidationSurfaceContract,
   resolveValidationVerification,
 } from "./contracts.js";
@@ -46,16 +43,6 @@ function missingVerificationResolution(): VerificationContractFailure {
     message: `${VALIDATION_FAILURE_CODES.replayStateMissing}: persisted verification resolution is unavailable.`,
     details: { stepId: "plan-validation" },
     path: ".mountain/verification.json",
-    stepId: "plan-validation",
-  };
-}
-
-function missingSurfaceResolution(): SurfaceContractFailure {
-  return {
-    code: SURFACE_CONTRACT_FAILURE_CODES.invalid,
-    message: `${VALIDATION_FAILURE_CODES.replayStateMissing}: persisted surface contract resolution is unavailable.`,
-    details: { stepId: "plan-validation", reason: "replay_state_missing" },
-    path: ".mountain/validation.json",
     stepId: "plan-validation",
   };
 }
@@ -114,7 +101,13 @@ const loadSurfaceContractStep: StepFactory<NextInput, NextInput> = step({
       storedInput?.ok === true
         ? storedInput.input.targetCwd
         : (defaultValidationCwd() ?? process.cwd());
-    await resolveValidationSurfaceContract(targetCwd, "load-surface-contract");
+    const surface = await resolveValidationSurfaceContract(targetCwd, "load-surface-contract");
+    if (state.isReplayingCompletedStep) {
+      // Replay must not re-read `.mountain/`; carry the validated persisted
+      // resolution (including typed state_missing/state_invalid failures) to
+      // the next step without persisting mutations.
+      await state.set(VALIDATION_STATE_KEYS.surface, surface);
+    }
     return planValidationStep({});
   });
 
@@ -145,12 +138,7 @@ const planValidationStep: StepFactory<NextInput, NextInput> = step({
       ok: false,
       failure: missingVerificationResolution(),
     };
-    const surface = (await state.get<PersistedSurfaceResolution>(
-      VALIDATION_STATE_KEYS.surface,
-    )) ?? {
-      ok: false,
-      failure: missingSurfaceResolution(),
-    };
+    const surface = await readPersistedSurfaceResolution("plan-validation");
     const plan = await buildValidationPlan({
       input: storedInput,
       verification,
@@ -202,7 +190,6 @@ const runValidationStep: StepFactory<NextInput, NextInput> = step({
       const verification = await state.get<PersistedVerificationResolution>(
         VALIDATION_STATE_KEYS.verification,
       );
-      const surface = await state.get<PersistedSurfaceResolution>(VALIDATION_STATE_KEYS.surface);
       if (verification === undefined || !verification.ok) {
         result = {
           checks: [],
@@ -214,13 +201,42 @@ const runValidationStep: StepFactory<NextInput, NextInput> = step({
           commands: [],
           artifacts: [],
         };
+      } else if (plan.runSurface) {
+        const surface = await readPersistedSurfaceResolution("run-validation");
+        if (!surface.ok || !surface.present) {
+          const failure = surface.ok ? undefined : surface.failure;
+          result = {
+            checks: [],
+            findings: [
+              failure === undefined
+                ? validationFinding(
+                    `${VALIDATION_FAILURE_CODES.surfaceContractMissing}: the validation plan requires surface execution, but the persisted surface contract is absent.`,
+                    {
+                      requiredFix:
+                        "Fix .mountain/validation.json and start a fresh validation run so the surface contract resolves.",
+                    },
+                  )
+                : validationFinding(`${failure.code}: ${failure.message}`, {
+                    file: failure.path,
+                    requiredFix:
+                      "Start a fresh validation run so the surface contract resolution is persisted.",
+                  }),
+            ],
+            commands: [],
+            artifacts: [],
+          };
+        } else {
+          result = await executeValidationPlan({
+            plan,
+            verification: verification.contract,
+            surfaceContract: surface.contract,
+          });
+        }
       } else {
-        const surfaceContract =
-          surface?.ok === true && surface.present ? surface.contract : undefined;
         result = await executeValidationPlan({
           plan,
           verification: verification.contract,
-          surfaceContract,
+          surfaceContract: undefined,
         });
       }
     }

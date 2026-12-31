@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { runWorkflow, tmpProject } from "@trailstep/trailtest";
@@ -75,6 +75,54 @@ async function runValidation(
     throw new Error(result.failure.message);
   }
   return result;
+}
+
+async function failValidationRunAtCompletedStep(options: {
+  readonly cwd: string;
+  readonly input: { readonly tier: "focused" | "gate" | "surface" | "preflight" };
+  readonly completedStepId: string;
+  readonly runName: string;
+}): Promise<{ readonly runDir: string; readonly state: Record<string, unknown> }> {
+  let savedState: string | undefined;
+  const failed = await runWorkflow({
+    workflow: validation,
+    input: options.input,
+    runName: options.runName,
+    cwd: options.cwd,
+    trailstepConfig,
+    eventSink: async (event) => {
+      if (event.type !== "step.completed" || event.stepId !== options.completedStepId) {
+        return;
+      }
+      const runDir = join(options.cwd, ".trailstep", "runs", event.runId);
+      const statePath = join(runDir, "state.json");
+      savedState = await readFile(statePath, "utf8");
+      await rm(statePath, { force: true });
+      await mkdir(statePath, { recursive: true });
+    },
+  });
+  expect(failed.status).toBe("failure");
+  if (failed.status !== "failure") {
+    throw new Error(`expected sabotage failure, received ${failed.status}`);
+  }
+  if (savedState === undefined) {
+    throw new Error(`run never completed ${options.completedStepId}`);
+  }
+  return {
+    runDir: failed.runDir,
+    state: JSON.parse(savedState) as Record<string, unknown>,
+  };
+}
+
+async function restoreFailedRunState(options: {
+  readonly cwd: string;
+  readonly runDir: string;
+  readonly state: Record<string, unknown>;
+}): Promise<void> {
+  const statePath = join(options.runDir, "state.json");
+  await rm(statePath, { recursive: true, force: true });
+  await writeFile(statePath, `${JSON.stringify(options.state, null, 2)}\n`, "utf8");
+  await rm(join(options.cwd, ".mountain"), { recursive: true, force: true });
 }
 
 const SERVER_SCRIPT = `
@@ -563,5 +611,110 @@ describe("validation workflow", () => {
     expect(result.output.status).toBe("blocked");
     expect(result.output.checks[0]?.passed).toBe(false);
     expect(result.output.findings[0]?.summary).toContain('drive "boom" failed');
+  });
+
+  it("replays corrupt persisted surface state as a typed blocking failure without re-reading .mountain", async () => {
+    const cwd = tmpProject("trailstep-validation-replay-corrupt-");
+    await writeContract(cwd);
+    const failed = await failValidationRunAtCompletedStep({
+      cwd,
+      input: { tier: "focused" },
+      completedStepId: "load-surface-contract",
+      runName: "validation-replay-corrupt-run",
+    });
+    failed.state["validation.surface"] = {
+      ok: true,
+      present: true,
+      contract: { schemaVersion: 1, surfaces: {} },
+    };
+    await restoreFailedRunState({ cwd, runDir: failed.runDir, state: failed.state });
+
+    const resumed = await runWorkflow({
+      workflow: validation,
+      resume: { runDir: failed.runDir },
+      cwd,
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(resumed.failure.message);
+    }
+    expect(resumed.output.status).toBe("blocked");
+    expect(resumed.output.checks).toEqual([]);
+    const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
+    expect(summaries).toContain("surface_contract_state_invalid");
+    expect(summaries).toContain("empty_object");
+    expect(summaries).not.toContain("malformed_json");
+  });
+
+  it("replays missing persisted surface state as a typed blocking failure without re-reading .mountain", async () => {
+    const cwd = tmpProject("trailstep-validation-replay-missing-");
+    await writeContract(cwd);
+    const failed = await failValidationRunAtCompletedStep({
+      cwd,
+      input: { tier: "focused" },
+      completedStepId: "load-surface-contract",
+      runName: "validation-replay-missing-run",
+    });
+    delete failed.state["validation.surface"];
+    await restoreFailedRunState({ cwd, runDir: failed.runDir, state: failed.state });
+
+    const resumed = await runWorkflow({
+      workflow: validation,
+      resume: { runDir: failed.runDir },
+      cwd,
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(resumed.failure.message);
+    }
+    expect(resumed.output.status).toBe("blocked");
+    expect(resumed.output.checks).toEqual([]);
+    const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
+    expect(summaries).toContain("surface_contract_state_missing");
+    expect(summaries).toContain("validation.surface");
+    expect(summaries).not.toContain("surface_contract_state_invalid");
+  });
+
+  it("blocks a replayed run whose persisted plan needs surface execution when the contract state is missing", async () => {
+    const cwd = tmpProject("trailstep-validation-replay-run-surface-");
+    await writeContract(cwd);
+    await writeAt(cwd, "drive.cjs", WRITE_ARTIFACT_SCRIPT);
+    await writeJson(cwd, ".mountain/validation.json", {
+      schemaVersion: 1,
+      surfaces: {
+        cli: {
+          kind: "cli",
+          cwd: ".",
+          drive: [{ id: "play", command: [node, "drive.cjs"] }],
+          artifacts: { expect: [{ kind: "dom", glob: "*.html", required: true }] },
+        },
+      },
+    });
+    const failed = await failValidationRunAtCompletedStep({
+      cwd,
+      input: { tier: "surface" },
+      completedStepId: "plan-validation",
+      runName: "validation-replay-run-surface-run",
+    });
+    expect(failed.state["validation.plan"]).toMatchObject({ runSurface: true });
+    delete failed.state["validation.surface"];
+    await restoreFailedRunState({ cwd, runDir: failed.runDir, state: failed.state });
+
+    const resumed = await runWorkflow({
+      workflow: validation,
+      resume: { runDir: failed.runDir },
+      cwd,
+    });
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") {
+      throw new Error(resumed.failure.message);
+    }
+    expect(resumed.output.status).toBe("blocked");
+    expect(resumed.output.checks).toEqual([]);
+    expect(resumed.output.commands).toEqual([]);
+    const summaries = resumed.output.findings.map((finding) => finding.summary).join("\n");
+    expect(summaries).toContain("surface_contract_state_missing");
+    expect(summaries).toContain("validation.surface");
+    expect(summaries).not.toContain("validation_surface_contract_missing");
   });
 });

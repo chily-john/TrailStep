@@ -1,6 +1,7 @@
 export { type LoadSurfaceContractOptions, loadSurfaceContract } from "./load.js";
 export { formatArgv, surfaceContractSection } from "./render.js";
 export {
+  surfaceContractStateInvalidFailure,
   surfaceContractStateMissingFailure,
   validatePersistedSurfaceResolution,
   validateSurfaceContractDocument,

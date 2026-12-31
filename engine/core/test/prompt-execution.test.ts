@@ -159,6 +159,25 @@ describe("PromptOptions.execution role-tier override", () => {
     expect(result.args).toEqual([]);
   });
 
+  it.each([
+    ["null", () => null],
+    ["array", () => []],
+    ["string", () => "not-an-execution-config"],
+    ["number", () => 42],
+  ])(
+    "rejects a %s resolver result with agent_execution_invalid before spawning",
+    async (_label, resolver) => {
+      const result = await runPromptWorkflow({
+        execution: resolver as unknown as () => Record<string, unknown>,
+      });
+
+      expect(result.status).toBe("failure");
+      expect(result.failure).toMatchObject({ code: "agent_execution_invalid" });
+      expect(JSON.stringify(result.failure)).toContain("plain object");
+      expect(result.args).toEqual([]);
+    },
+  );
+
   it("renders nothing for provider dimensions the manifest does not declare", async () => {
     const cwd = tmpDir("trailstep-prompt-execution-unsupported-");
     const capturedArgs: (readonly string[] | undefined)[] = [];

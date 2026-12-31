@@ -7,7 +7,7 @@ import type { AgentLivenessSnapshot } from "../../../../contracts/process/proces
 import type { RunRuntimeOptions } from "../../../../contracts/run-context/run-context.types.js";
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import { TRAILSTEP_DIR_NAME } from "../../../../contracts/trailstep/trailstep.js";
-import type { PlainObject } from "../../../../json/json.js";
+import { isPlainObject, type PlainObject } from "../../../../json/json.js";
 import type { ContinuationStepConfig, PromptTemplateSource } from "../../../authoring/step/step.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { createEvent } from "../../../run-store/events/events.js";
@@ -261,7 +261,28 @@ function withPromptExecutionOverride<TInput extends PlainObject>(
   if (resolved === undefined) {
     return role;
   }
+  if (!isPlainObject(resolved)) {
+    throw new TrailStepFailureError({
+      code: "agent_execution_invalid",
+      message: "Prompt execution override must resolve to a plain object.",
+      details: {
+        diagnostics: [
+          `execution must be a plain object when present (received ${describeExecutionValue(resolved)}).`,
+        ],
+      },
+    });
+  }
   return { ...role, execution: resolved };
+}
+
+function describeExecutionValue(value: unknown): string {
+  if (value === null) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return "an array";
+  }
+  return typeof value;
 }
 
 /**

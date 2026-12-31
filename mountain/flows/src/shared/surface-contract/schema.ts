@@ -160,7 +160,7 @@ export function surfaceContractStateMissingFailure(options: {
   };
 }
 
-function persistedSurfaceInvalidFailure(
+export function surfaceContractStateInvalidFailure(
   stepId: string,
   reason: string,
   field?: string,
@@ -186,20 +186,20 @@ function validatePersistedSurfaceFailure(
   stepId: string,
 ): SurfaceContractFailure | undefined {
   if (!isPlainRecord(value)) {
-    return persistedSurfaceInvalidFailure(stepId, "not_an_object", "failure");
+    return surfaceContractStateInvalidFailure(stepId, "not_an_object", "failure");
   }
   for (const key of Object.keys(value)) {
     if (!RESOLUTION_FAILURE_KEYS.has(key)) {
-      return persistedSurfaceInvalidFailure(stepId, "unknown_field", `failure.${key}`);
+      return surfaceContractStateInvalidFailure(stepId, "unknown_field", `failure.${key}`);
     }
   }
   for (const key of ["code", "message", "path", "stepId"] as const) {
     if (typeof value[key] !== "string" || (value[key] as string).length === 0) {
-      return persistedSurfaceInvalidFailure(stepId, "wrong_type", `failure.${key}`);
+      return surfaceContractStateInvalidFailure(stepId, "wrong_type", `failure.${key}`);
     }
   }
   if (value.details !== undefined && !isPlainRecord(value.details)) {
-    return persistedSurfaceInvalidFailure(stepId, "wrong_type", "failure.details");
+    return surfaceContractStateInvalidFailure(stepId, "wrong_type", "failure.details");
   }
   return undefined;
 }
@@ -220,13 +220,13 @@ export function validatePersistedSurfaceResolution(
   if (!isPlainRecord(value)) {
     return {
       ok: false,
-      failure: persistedSurfaceInvalidFailure(stepId, "not_an_object"),
+      failure: surfaceContractStateInvalidFailure(stepId, "not_an_object"),
     };
   }
   if (!Object.hasOwn(value, "ok") || typeof value.ok !== "boolean") {
     return {
       ok: false,
-      failure: persistedSurfaceInvalidFailure(stepId, "wrong_type", "ok"),
+      failure: surfaceContractStateInvalidFailure(stepId, "wrong_type", "ok"),
     };
   }
   if (value.ok === false) {
@@ -234,7 +234,7 @@ export function validatePersistedSurfaceResolution(
       if (key !== "ok" && key !== "failure") {
         return {
           ok: false,
-          failure: persistedSurfaceInvalidFailure(stepId, "unknown_field", key),
+          failure: surfaceContractStateInvalidFailure(stepId, "unknown_field", key),
         };
       }
     }
@@ -254,21 +254,21 @@ export function validatePersistedSurfaceResolution(
     if (!RESOLUTION_SUCCESS_KEYS.has(key)) {
       return {
         ok: false,
-        failure: persistedSurfaceInvalidFailure(stepId, "unknown_field", key),
+        failure: surfaceContractStateInvalidFailure(stepId, "unknown_field", key),
       };
     }
   }
   if (typeof value.present !== "boolean") {
     return {
       ok: false,
-      failure: persistedSurfaceInvalidFailure(stepId, "wrong_type", "present"),
+      failure: surfaceContractStateInvalidFailure(stepId, "wrong_type", "present"),
     };
   }
   if (!value.present) {
     if (Object.hasOwn(value, "contract")) {
       return {
         ok: false,
-        failure: persistedSurfaceInvalidFailure(stepId, "unexpected_contract", "contract"),
+        failure: surfaceContractStateInvalidFailure(stepId, "unexpected_contract", "contract"),
       };
     }
     return { ok: true, resolution: { ok: true, present: false } };
@@ -276,7 +276,7 @@ export function validatePersistedSurfaceResolution(
   if (!Object.hasOwn(value, "contract")) {
     return {
       ok: false,
-      failure: persistedSurfaceInvalidFailure(stepId, "missing_required_key", "contract"),
+      failure: surfaceContractStateInvalidFailure(stepId, "missing_required_key", "contract"),
     };
   }
   const validated = validateSurfaceContractDocument(value.contract, stepId);
@@ -285,7 +285,7 @@ export function validatePersistedSurfaceResolution(
     const reason = validated.failure.details?.reason;
     return {
       ok: false,
-      failure: persistedSurfaceInvalidFailure(
+      failure: surfaceContractStateInvalidFailure(
         stepId,
         typeof reason === "string" ? reason : "invalid_contract",
         typeof field === "string" ? `contract.${field}` : "contract",

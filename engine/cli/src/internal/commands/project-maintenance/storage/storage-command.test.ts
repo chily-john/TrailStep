@@ -18,7 +18,7 @@ import {
   writeStorageLifecycleLock,
   writeStorageLifecycleState,
 } from "@trailstep/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { main } from "../../../../index.js";
 import { tmpProject } from "../../../../test-support/isolated.js";
@@ -33,6 +33,10 @@ const TEST_ROOT = tmpProject("trailstep-storage-command-tests-");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("storage command", () => {
   it("prints usage for bare storage when prompts are unavailable", async ({ task }) => {
@@ -406,6 +410,8 @@ describe("storage command S2 lifecycle rendering and shared plan", () => {
   it("renders tmp/reclaim counts, pending breakdown, new gc actions, and matches core plan actions", async ({
     task,
   }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-01T12:00:00.000Z"));
     const cwd = await setupStorageProject(task, "s2-rendering");
     const runsRoot = join(cwd, "runs");
     const now = Date.now();

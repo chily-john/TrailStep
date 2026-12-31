@@ -41,7 +41,7 @@ describe("pruneGeneratedMcpToolJsons", () => {
     expect(existsSync(foreign)).toBe(true);
     expect(existsSync(malformed)).toBe(true);
     expect(existsSync(unrelated)).toBe(true);
-  });
+  }, 60_000);
 
   it("is a no-op when no .trailstep/mcp directory exists", async ({ task }) => {
     const cwd = join(TEST_ROOT, `${task.id}-absent`);

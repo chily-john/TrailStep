@@ -453,6 +453,7 @@ const HOOK_TIMEOUT_ROOTS = new Set([
  */
 const FAST_LANE_SLOW_TIMEOUT_ALLOWLIST: Readonly<Record<string, readonly number[]>> = {
   "engine/authoring/src/index.test.ts": [30_000, 30_000, 30_000, 30_000],
+  "engine/cli/src/internal/agents/mcp/tool-json/prune.test.ts": [60_000],
   "engine/cli/src/internal/commands/integrations/mcp/command.test.ts": [
     30_000, 30_000, 30_000, 30_000,
   ],

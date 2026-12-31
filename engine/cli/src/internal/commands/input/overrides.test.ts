@@ -1,7 +1,12 @@
 import { authoring } from "@trailstep/core";
 import { describe, expect, it } from "vitest";
 
-import { inputTemplateForWorkflow, workflowInputValidator } from "./overrides.js";
+import {
+  boundaryInputFailure,
+  inputTemplateForWorkflow,
+  workflowInputFailure,
+  workflowInputValidator,
+} from "./overrides.js";
 
 const { jsonSchema } = authoring;
 
@@ -101,5 +106,28 @@ describe("inputTemplateForWorkflow", () => {
     expect(
       inputTemplateForWorkflow(workflowWithInput(jsonSchema({ type: "string" } as never))),
     ).toEqual({});
+  });
+});
+
+describe("workflow input failure coercion boundaries", () => {
+  const integerWorkflow = workflowWithInput(
+    jsonSchema({
+      type: "object",
+      properties: { count: { type: "integer" } },
+      required: ["count"],
+      additionalProperties: false,
+    }),
+  );
+
+  it("keeps coercing caller-supplied CLI strings by default", () => {
+    expect(workflowInputFailure(integerWorkflow, { count: "5" })).toBeUndefined();
+  });
+
+  it("rejects mapped string-for-integer without scalar coercion", () => {
+    const failure = boundaryInputFailure(integerWorkflow, { count: "5" });
+    expect(failure).toBeDefined();
+    expect(failure?.details.diagnostics).toEqual([expect.objectContaining({ path: "/count" })]);
+    expect(failure?.details.inputSchema).toMatchObject({ type: "object" });
+    expect(failure?.details.exampleInput).toEqual({ count: 0 });
   });
 });

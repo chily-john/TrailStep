@@ -6,7 +6,10 @@ export type { InputOverride, InputSource } from "./input.types.js";
 export { CliInputError, loadJsonInput } from "./load-input.js";
 export {
   applyInputOverrides,
+  boundaryInputFailure,
   inputTemplateForWorkflow,
+  type WorkflowInputFailure,
+  type WorkflowInputValidationOptions,
   workflowInputFailure,
   workflowInputValidator,
 } from "./overrides.js";

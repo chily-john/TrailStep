@@ -356,19 +356,19 @@ describe("real registry", () => {
       layer: "products",
       gate: "block",
       files: {
-        total: 323,
-        production: 222,
-        tests: 101,
+        total: 336,
+        production: 229,
+        tests: 107,
         components: 0,
       },
       edges: {
-        total: 961,
+        total: 996,
         production: {
-          total: 717,
-          value: 524,
-          type: 193,
+          total: 737,
+          value: 541,
+          type: 196,
         },
-        test: 244,
+        test: 259,
         component: {
           total: 0,
           value: 0,
@@ -818,16 +818,25 @@ describe("real registry", () => {
     // 1334 -> 1337 (production 895 -> 896, tests 438 -> 440) and edges 4102 ->
     // 4133 (production 3004 -> 3027: value 1993 -> 2011, type 1011 -> 1016;
     // test 1095 -> 1103).
+    // Slice 1B (saved-flow store, descriptor/mapping, composition runtime core)
+    // adds seven CLI production files (saved-flow-types, descriptor, store,
+    // mapping, composition, composition-failure, saved-flows door), six
+    // colocated CLI test files, and the non-coercing boundary helper in input:
+    // cli files 323 -> 336 (production 222 -> 229, tests 101 -> 107) and edges
+    // 961 -> 996 (production 717 -> 737: value 524 -> 541, type 193 -> 196;
+    // test 244 -> 259). Aggregate files 1337 -> 1350 (production 896 -> 903,
+    // tests 440 -> 446) and edges 4133 -> 4168 (production 3027 -> 3047:
+    // value 2011 -> 2028, type 1016 -> 1019; test 1103 -> 1118).
     expect(report.scorecard.files).toEqual({
-      total: 1337,
-      production: 896,
-      tests: 440,
+      total: 1350,
+      production: 903,
+      tests: 446,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4133,
-      production: { total: 3027, value: 2011, type: 1016 },
-      test: 1103,
+      total: 4168,
+      production: { total: 3047, value: 2028, type: 1019 },
+      test: 1118,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

@@ -46,6 +46,15 @@ export interface WorkflowInputFailure {
   readonly details: Record<string, unknown>;
 }
 
+export interface WorkflowInputValidationOptions {
+  /**
+   * When false, validate the JSON value exactly as supplied without the CLI's
+   * stringified-scalar coercion. Defaults to true for caller-supplied CLI/MCP
+   * input; mapped composition boundaries opt out.
+   */
+  readonly coerceScalarStrings?: boolean;
+}
+
 /**
  * Validate one workflow input object against the workflow's declared input
  * schema using the shared pre-run scalar-coercion semantics. One home for run,
@@ -54,14 +63,16 @@ export interface WorkflowInputFailure {
 export function workflowInputFailure(
   workflow: Workflow | undefined,
   input: PlainObject,
+  options: WorkflowInputValidationOptions = {},
 ): WorkflowInputFailure | undefined {
   const inputSchema = workflowInputValidator(workflow);
   if (inputSchema === undefined) {
     return undefined;
   }
   const inputSchemaJson = inputSchema.jsonSchema;
-  const coerced = coerceScalarStrings(input, inputSchemaJson);
-  const diagnostics = inputSchema.diagnostics(coerced);
+  const value =
+    options.coerceScalarStrings === false ? input : coerceScalarStrings(input, inputSchemaJson);
+  const diagnostics = inputSchema.diagnostics(value);
   if (diagnostics.length === 0) {
     return undefined;
   }
@@ -76,6 +87,18 @@ export function workflowInputFailure(
       exampleInput: inputTemplateForWorkflow(workflow),
     },
   };
+}
+
+/**
+ * Validate a mapped composition stage input without stringified-scalar
+ * coercion: a mapped string must not silently become the integer the schema
+ * asked for. Same validation owner as `workflowInputFailure`.
+ */
+export function boundaryInputFailure(
+  workflow: Workflow | undefined,
+  input: PlainObject,
+): WorkflowInputFailure | undefined {
+  return workflowInputFailure(workflow, input, { coerceScalarStrings: false });
 }
 
 export function workflowInputValidator(workflow?: Workflow): authoring.Schema | undefined {

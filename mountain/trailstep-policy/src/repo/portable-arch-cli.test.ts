@@ -226,9 +226,11 @@ describe("portable architecture CLI entry", () => {
     // Final Phase C implementation-loop slice: 1325 -> 1334 files and 4062 ->
     // 4102 edges.
     // Slice 1A (bounded @trailstep/core invocation-frame replay): 1334 -> 1337
-    // files and 4102 -> 4133 edges.
-    expect(written.files.total).toBe(1337);
-    expect(written.edges.total).toBe(4133);
+    // files and 4102 -> 4133 edges. Slice 1B (saved-flow store/descriptor/
+    // mapping/composition runtime core): 1337 -> 1350 files and 4133 -> 4168
+    // edges.
+    expect(written.files.total).toBe(1350);
+    expect(written.edges.total).toBe(4168);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

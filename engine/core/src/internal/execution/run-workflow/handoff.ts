@@ -10,6 +10,8 @@ import {
   type ResumeWaitOptions,
   type RunContinuationResult,
   runContinuation,
+  type WorkflowInvocationContext,
+  type WorkflowInvocationFrame,
 } from "../continuation/continuation.js";
 import {
   type ContinuationBranchTransition,
@@ -37,6 +39,8 @@ export interface RunHandoffOptions<TInput extends PlainObject, TOutput extends P
   readonly workers: number | undefined;
   readonly retryTrack: RunWorkflowTrackRetryOptions | undefined;
   readonly retryBranchId?: string;
+  readonly initialInvocationFrames?: readonly WorkflowInvocationFrame[];
+  readonly initialWorkflowContext?: WorkflowInvocationContext;
 }
 
 /**
@@ -97,6 +101,12 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
       ...(options.emitBranchEvent === undefined
         ? {}
         : { emitBranchEvent: options.emitBranchEvent }),
+      ...(options.initialInvocationFrames === undefined
+        ? {}
+        : { initialInvocationFrames: options.initialInvocationFrames }),
+      ...(options.initialWorkflowContext === undefined
+        ? {}
+        : { initialWorkflowContext: options.initialWorkflowContext }),
       previousEvents: options.previousEvents,
       initialSource: `workflow.start for workflow ${workflowId}`,
       workers: options.workers,
@@ -197,6 +207,12 @@ export async function runWorkflowHandoff<TInput extends PlainObject, TOutput ext
           : undefined,
       ...(options.waitResume === undefined ? {} : { resumeWait: options.waitResume }),
       ...(resumedBranchId === undefined ? {} : { branchId: resumedBranchId }),
+      ...(options.initialInvocationFrames === undefined
+        ? {}
+        : { initialInvocationFrames: options.initialInvocationFrames }),
+      ...(options.initialWorkflowContext === undefined
+        ? {}
+        : { initialWorkflowContext: options.initialWorkflowContext }),
     });
   // A resumed non-root branch (post-join wait continue or branch-scoped retry)
   // reads and writes that branch's persisted state, matching the scheduler's

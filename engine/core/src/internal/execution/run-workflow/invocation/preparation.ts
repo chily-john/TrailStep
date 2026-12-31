@@ -12,7 +12,11 @@ import {
   selectCurrentLifecycleCycle,
 } from "../../../run-store/events/events.js";
 import type { CancellationMarker } from "../../cancellation/cancellation.js";
-import type { ResumeWaitOptions } from "../../continuation/continuation.js";
+import type {
+  ResumeWaitOptions,
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
+} from "../../continuation/continuation.js";
 import type { WaitingWait } from "../../continuation/run-continuation/wait/wait.js";
 import type { ReplayToWaitingStepResult } from "../../resume/resume.js";
 
@@ -54,6 +58,8 @@ export type RunInvocation =
       readonly isWaitContinueTrackResume: boolean;
       readonly resumeWaitBranchOutput: boolean;
       readonly retryBranchId?: string;
+      readonly initialInvocationFrames?: readonly WorkflowInvocationFrame[];
+      readonly initialWorkflowContext?: WorkflowInvocationContext;
     }
   | { readonly status: "cancelled"; readonly cancellation: CancellationMarker }
   | { readonly status: "waiting"; readonly wait: WaitingWait }
@@ -74,6 +80,8 @@ export function readyInvocation(options: {
   readonly isWaitContinueTrackResume?: boolean;
   readonly resumeWaitBranchOutput?: boolean;
   readonly retryBranchId?: string;
+  readonly initialInvocationFrames?: readonly WorkflowInvocationFrame[];
+  readonly initialWorkflowContext?: WorkflowInvocationContext;
 }): RunInvocation {
   return {
     status: "ready",
@@ -88,6 +96,12 @@ export function readyInvocation(options: {
     isWaitContinueTrackResume: options.isWaitContinueTrackResume ?? false,
     resumeWaitBranchOutput: options.resumeWaitBranchOutput ?? false,
     ...(options.retryBranchId === undefined ? {} : { retryBranchId: options.retryBranchId }),
+    ...(options.initialInvocationFrames === undefined
+      ? {}
+      : { initialInvocationFrames: options.initialInvocationFrames }),
+    ...(options.initialWorkflowContext === undefined
+      ? {}
+      : { initialWorkflowContext: options.initialWorkflowContext }),
   };
 }
 

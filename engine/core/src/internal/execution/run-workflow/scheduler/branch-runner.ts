@@ -22,6 +22,7 @@ import {
   forwardRuntimeOptions,
   type RunContinuationResult,
   runContinuation,
+  type WorkflowInvocationContext,
 } from "../../continuation/continuation.js";
 import {
   explicitDuplicateBranchIdFailure,
@@ -72,6 +73,7 @@ export async function enqueueBranch(
   requireRunnableBranchCandidate: boolean,
   joinContinuation = false,
   scheduling?: SchedulerBranchScheduling,
+  workflowContext?: WorkflowInvocationContext,
 ): Promise<BranchState | undefined> {
   if (trackTerminalized(runtime)) {
     return undefined;
@@ -91,7 +93,10 @@ export async function enqueueBranch(
     node,
     parentBranchId,
     source,
-    workflowId: workflowIdForBranchNode(node, runtime.options.workflowId),
+    workflowId: workflowIdForBranchNode(
+      node,
+      workflowContext?.workflowId ?? runtime.options.workflowId,
+    ),
     branchId: isRoot
       ? runtime.rootBranchId
       : allocateBranchId(
@@ -100,6 +105,9 @@ export async function enqueueBranch(
         ),
     joinContinuation,
   });
+  if (workflowContext !== undefined) {
+    branch.workflowContext = workflowContext;
+  }
   branch.planPath = planPath;
   branch.branchKey = branchKeyOf(node, planPath);
   const failurePolicy = scheduling?.failurePolicy ?? "fail-fast";
@@ -218,11 +226,21 @@ export async function runBranch(
     runtime.acceptedStartedStepIdByBranch.set(branch.branchId, resumeWait.stepId);
   }
 
+  const branchWorkflowContext = resumeWait?.workflowContext ?? branch.workflowContext;
+  const branchInvocationFrames =
+    resumeWait?.invocationFrames ??
+    (branch.branchId === runtime.rootBranchId ? options.initialInvocationFrames : undefined);
   const branchResult = await runWithBranchState(runtime, branch.branchId, async () =>
     runContinuation({
       ...forwardRuntimeOptions(options),
       node: executionNode,
-      workflowId: options.workflowId,
+      workflowId: branchWorkflowContext?.workflowId ?? options.workflowId,
+      ...(branchWorkflowContext === undefined
+        ? {}
+        : { initialWorkflowContext: branchWorkflowContext }),
+      ...(branchInvocationFrames === undefined
+        ? {}
+        : { initialInvocationFrames: branchInvocationFrames }),
       executionSignal: runtime.trackAbort.signal,
       emit: async (event) => {
         if (!admitBranchEvent(runtime, branch, event)) {
@@ -320,6 +338,7 @@ export async function runBranch(
     }
     const childBranches: BranchState[] = [];
     let terminalizedDuringSplit = false;
+    const childWorkflowContext = branchResult.workflowContext ?? branchWorkflowContext;
     for (const childNode of branchResult.nodes) {
       if (trackTerminalized(runtime)) {
         terminalizedDuringSplit = true;
@@ -339,6 +358,7 @@ export async function runBranch(
             : { parallelConcurrency: parallelOptions.concurrency }),
           failurePolicy: parallelOptions.failurePolicy,
         },
+        childWorkflowContext,
       );
       if (child === undefined) {
         terminalizedDuringSplit = true;
@@ -366,6 +386,9 @@ export async function runBranch(
         ...(branchResult.afterPostContinuations === undefined
           ? {}
           : { afterPostContinuations: branchResult.afterPostContinuations }),
+        ...(branchResult.postStageContexts === undefined
+          ? {}
+          : { postStageContexts: branchResult.postStageContexts }),
         completed: {},
       });
     }
@@ -476,11 +499,15 @@ async function enqueueSatisfiedJoins(
       continue;
     }
 
-    const postStages: readonly ContinuationResultPostHandler[] = [
+    const postHandlers: readonly ContinuationResultPostHandler[] = [
       join.postContinuation,
       ...(join.afterPostContinuation === undefined ? [] : [join.afterPostContinuation]),
       ...(join.afterPostContinuations ?? []),
     ];
+    const postStages = postHandlers.map((run, index) => ({
+      run,
+      context: join.postStageContexts?.[index],
+    }));
     const firstPostStage = postStages[0];
     if (firstPostStage === undefined) {
       continue;
@@ -490,7 +517,7 @@ async function enqueueSatisfiedJoins(
     }
     let nextNode: ContinuationResult;
     try {
-      nextNode = await firstPostStage({ status: "completed", branches: join.completed });
+      nextNode = await firstPostStage.run({ status: "completed", branches: join.completed });
     } catch (error) {
       if (trackTerminalized(runtime)) {
         return;
@@ -516,6 +543,8 @@ async function enqueueSatisfiedJoins(
       `post for ${join.source}`,
       false,
       true,
+      undefined,
+      firstPostStage.context,
     );
     if (postBranch === undefined) {
       return;
@@ -535,9 +564,12 @@ async function enqueueSatisfiedJoins(
         postContinuation: async (aggregateOutput) => {
           const branches = aggregateOutput.branches as Record<string, PlainObject> | undefined;
           const [output] = Object.values(branches ?? {});
-          return await nextStage(output ?? {});
+          return await nextStage.run(output ?? {});
         },
-        ...(laterStages.length === 0 ? {} : { afterPostContinuations: laterStages }),
+        ...(laterStages.length === 0
+          ? {}
+          : { afterPostContinuations: laterStages.map((stage) => stage.run) }),
+        postStageContexts: remainingStages.map((stage) => stage.context),
         completed: {},
       });
     }

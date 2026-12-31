@@ -12,6 +12,8 @@ import type {
   ResumeWaitOptions,
   RunContinuationResult,
   WaitingWait,
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
 } from "../../continuation/continuation.js";
 
 export type RunWorkflowTrackRetryOptions =
@@ -34,6 +36,10 @@ export interface RunRootContinuationArraySchedulerOptions extends RunRuntimeOpti
   };
   readonly waitResumeBranches?: Readonly<Record<string, ResumeWaitOptions>>;
   readonly resumeWaitBranchOutput?: boolean;
+  /** Optional root-continuation invocation frames supplied by a resume path. */
+  readonly initialInvocationFrames?: readonly WorkflowInvocationFrame[];
+  /** Optional root-continuation workflow context supplied by a resume path. */
+  readonly initialWorkflowContext?: WorkflowInvocationContext;
   // Restated as direct members (with carrier-indexed types) beside the shared
   // `RunRuntimeOptions` inheritance; they are this bag's own shape and keep
   // every runtime option required so a construction site cannot silently drop one.
@@ -82,6 +88,8 @@ export interface BranchState {
   updatedAt: string;
   latestStepIndex: number;
   latestStepId?: string;
+  /** In-memory current workflow context for the branch; not persisted. */
+  workflowContext?: WorkflowInvocationContext;
   /** In-memory plan path used to derive branchKey at creation; not persisted. */
   planPath?: readonly number[];
   /** In-memory branch identity key recorded on branch.created; not persisted. */
@@ -108,6 +116,8 @@ export interface PendingJoin {
     output: PlainObject,
   ) => ContinuationResult | Promise<ContinuationResult>)[];
   completed: Readonly<Record<string, PlainObject>>;
+  /** Per-post-stage workflow context, aligned with the post fields. */
+  readonly postStageContexts?: readonly (WorkflowInvocationContext | undefined)[];
 }
 
 export interface QueuedBranch {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type ContinuationResult,
+  defineWorkflow,
   document,
   done,
   type Event,
@@ -1439,5 +1440,148 @@ describe("runWorkflow retry", () => {
       "step.completed",
       "workflow.completed",
     ]);
+  });
+  it("retries a failed invoked stage without re-dispatching the completed earlier stage", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-invoked-stage-"));
+    let promptDispatches = 0;
+    let shouldFail = true;
+    const firstStageStep = step({ id: "retry-invoked-first" })
+      .prompt<{ value: number }, { value: number }>("First invoked stage.", {
+        output: { value: "number" },
+        adapter: async ({ messages, tools }) => {
+          if (messages.length === 1) {
+            return;
+          }
+          promptDispatches += 1;
+          await tools[0]?.call({ value: 40 });
+        },
+      })
+      .do((output: { value: number }) => done({ value: output.value + 1 }));
+    const FirstStage = defineWorkflow<{ value: number }, { value: number }>({
+      id: "retry-invoked-stage-first-workflow",
+      inputShape: { value: "number" },
+      outputShape: { value: "number" },
+      start(input) {
+        return firstStageStep(input);
+      },
+    });
+    const failingStep = step({ id: "retry-invoked-second" }).do((input: { value: number }) => {
+      if (shouldFail) {
+        return fail({ code: "invoked_stage_failed", message: "invoked stage failed" });
+      }
+      return done({ value: input.value + 1 });
+    });
+    const SecondStage = defineWorkflow<{ value: number }, { value: number }>({
+      id: "retry-invoked-stage-second-workflow",
+      inputShape: { value: "number" },
+      outputShape: { value: "number" },
+      start(input) {
+        return failingStep(input);
+      },
+    });
+    const boundary = step({ id: "retry-invoked-boundary" }).do((input: { value: number }) =>
+      FirstStage(input).post((output) =>
+        step({ id: "retry-invoked-boundary-second" }).do((next: { value: number }) =>
+          SecondStage(next),
+        )(output),
+      ),
+    );
+    const workflow: Workflow<{ value: number }, PlainObject> = {
+      id: "retry-invoked-stage-composition",
+      inputShape: { value: "number" },
+      start(input) {
+        return boundary(input);
+      },
+    };
+
+    const failed = await runWorkflow({
+      workflow,
+      input: { value: 1 },
+      runName: "retry-invoked-stage",
+      cwd,
+    });
+    expect(failed.status).toBe("failure");
+    if (failed.status !== "failure") {
+      throw new Error("expected invoked stage failure");
+    }
+    expect(failed.failure.code).toBe("invoked_stage_failed");
+    expect(promptDispatches).toBe(1);
+
+    shouldFail = false;
+    const retried = await runWorkflow({
+      workflow,
+      retry: { runDir: failed.runDir, kind: "manual" },
+      cwd,
+    });
+    expect(retried.status).toBe("success");
+    if (retried.status !== "success") {
+      throw new Error(`${retried.failure.code}: ${retried.failure.message}`);
+    }
+    expect(retried.output).toEqual({ value: 42 });
+    expect(promptDispatches).toBe(1);
+    expect(
+      retried.events.filter(
+        (event) => event.type === "step.started" && event.stepId === "retry-invoked-first",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("rejects a foreign workflow failure identity with retry_workflow_mismatch", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-retry-foreign-workflow-"));
+    const runName = "retry-foreign-workflow";
+    const runDir = join(cwd, ".trailstep", "runs", runName);
+    await mkdir(runDir, { recursive: true });
+    const workflowId = "retry-foreign-workflow-composition";
+    const workflow: Workflow<Record<string, never>, PlainObject> = {
+      id: workflowId,
+      inputShape: {},
+      start(input) {
+        return step({ id: "foreign-target" }).do(() => done({ ok: true }))(input);
+      },
+    };
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${[
+        event({
+          id: "foreign-started",
+          runId: runName,
+          workflowId,
+          type: "workflow.started",
+          payload: { input: {} },
+        }),
+        event({
+          id: "foreign-step-started",
+          runId: runName,
+          workflowId,
+          stepId: "foreign-target",
+          type: "step.started",
+        }),
+        event({
+          id: "foreign-step-failed",
+          runId: runName,
+          workflowId: "foreign-workflow",
+          stepId: "foreign-target",
+          type: "step.failed",
+          payload: { failure: { code: "foreign_failed", message: "foreign failure" } },
+        }),
+        event({
+          id: "foreign-workflow-failed",
+          runId: runName,
+          workflowId,
+          type: "workflow.failed",
+          payload: { failure: { code: "foreign_failed", message: "foreign failure" } },
+        }),
+      ]
+        .map((persistedEvent) => JSON.stringify(persistedEvent))
+        .join("\n")}\n`,
+      "utf8",
+    );
+
+    const retried = await runWorkflow({ workflow, retry: { runDir, kind: "manual" }, cwd });
+    expect(retried.status).toBe("failure");
+    if (retried.status !== "failure") {
+      throw new Error("expected foreign workflow retry mismatch");
+    }
+    expect(retried.failure.code).toBe("retry_workflow_mismatch");
   });
 });

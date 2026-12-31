@@ -15,6 +15,8 @@ export type {
   RunContinuationOptions,
   RunContinuationResult,
   StepPostContinuations,
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
 } from "./step.types.js";
 export {
   type StepPhaseDoAction,

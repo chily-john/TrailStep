@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Event } from "../../../../contracts/events/events.types.js";
 import type { RunRuntimeOptions } from "../../../../contracts/run-context/run-context.types.js";
+import type { PlainObject } from "../../../../json/json.js";
 import { done, jsonSchema, parallel, step } from "../../../authoring/authoring.js";
 import { createEvent } from "../../../run-store/events/events.js";
 import { emptyRunState } from "../../../run-store/run-state/run-state.js";
@@ -681,6 +682,104 @@ describe("runContinuation", () => {
       parallelOptions: { failurePolicy: "all-settled", concurrency: 1 },
       postContinuation: nodePost,
     });
+  });
+
+  it("initializes invocation frames and workflow context from resume options and pops them on done", async () => {
+    const events: Event[] = [];
+    const outputSchema = jsonSchema<{ readonly value: number } & Record<string, unknown>>({
+      type: "object",
+      properties: { value: { type: "number" } },
+      required: ["value"],
+      additionalProperties: false,
+    });
+    let postOutput: PlainObject | undefined;
+    const innerNode = step({ id: "resumed-inner" }).do((input: PlainObject) =>
+      done({ value: Number(input.value) + 1 }),
+    )({ value: 4 });
+    const result = await runContinuation({
+      node: innerNode,
+      runId: "initial-frame-run",
+      workflowId: "caller-workflow",
+      emit: async (event) => {
+        events.push(event);
+      },
+      maxSteps: 1000,
+      initialSource: "resume source",
+      workflowAgents: {},
+      runDir: await mkdtemp(join(tmpdir(), "trailstep-core-initial-frame-")),
+      cwd: process.cwd(),
+      initialInvocationFrames: [
+        {
+          workflowId: "caller-workflow",
+          workflowAgents: {},
+          invocationWorkflowId: "callee-workflow",
+          postContinuation: (output) => {
+            postOutput = output;
+            return done({ posted: output.value });
+          },
+        },
+      ],
+      initialWorkflowContext: {
+        workflowId: "callee-workflow",
+        workflowAgents: { reviewer: { size: "small" } },
+        workflowOutputSchema: outputSchema,
+      },
+    });
+
+    expect(result).toEqual({ status: "success", output: { posted: 5 } });
+    expect(postOutput).toEqual({ value: 5 });
+    expect(events.find((event) => event.type === "step.started")?.workflowId).toBe(
+      "callee-workflow",
+    );
+  });
+
+  it("carries current workflow context and per-post-stage caller contexts on a split result", async () => {
+    const outputSchema = jsonSchema<{ readonly value: number } & Record<string, unknown>>({
+      type: "object",
+      properties: { value: { type: "number" } },
+      required: ["value"],
+      additionalProperties: false,
+    });
+    const child = step({ id: "split-context-child" }).do(() => done({}));
+    const node = parallel([child({}), child({})]).post(() => done({ node: true }));
+    const result = await runContinuation({
+      node,
+      runId: "split-context-run",
+      workflowId: "caller-workflow",
+      emit: async () => undefined,
+      maxSteps: 1000,
+      initialSource: "split source",
+      workflowAgents: {},
+      runDir: await mkdtemp(join(tmpdir(), "trailstep-core-split-context-")),
+      cwd: process.cwd(),
+      returnContinuationArrays: true,
+      initialInvocationFrames: [
+        {
+          workflowId: "caller-workflow",
+          workflowAgents: {},
+          invocationWorkflowId: "callee-workflow",
+          postContinuation: () => done({ caller: true }),
+        },
+      ],
+      initialWorkflowContext: {
+        workflowId: "callee-workflow",
+        workflowAgents: { reviewer: { size: "small" } },
+        workflowOutputSchema: outputSchema,
+      },
+    });
+
+    expect(result.status).toBe("split");
+    if (result.status !== "split") {
+      throw new Error("expected split result");
+    }
+    expect(result.workflowContext).toMatchObject({
+      workflowId: "callee-workflow",
+      workflowAgents: { reviewer: { size: "small" } },
+    });
+    expect(result.postStageContexts?.map((context) => context?.workflowId)).toEqual([
+      "callee-workflow",
+      "caller-workflow",
+    ]);
   });
 
   it("forwards every runtime carrier field with sentinel parity (seeded drop fails)", () => {

@@ -165,11 +165,15 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // B4a prompt execution override adds the runtime `isPlainObject` import in
 // dispatch-agent-step (one type edge becomes a value edge): 305/1384/826/558
 // -> 305/1384/827/557.
+// Slice 1A (bounded @trailstep/core invocation-frame replay): 305/1384/827/557
+// -> 306/1407/845/562 (invocation-frame replay state machine and target-branch
+// helper added; run-continuation.types folded into step.types). Tolerance
+// windows keep their original widths.
 const GOLDEN = {
-  files: { expected: 305, delta: 5 },
-  edges: { expected: 1384, delta: 15 },
-  valueEdges: { expected: 827, delta: 10 },
-  typeEdges: { expected: 557, delta: 10 },
+  files: { expected: 306, delta: 5 },
+  edges: { expected: 1407, delta: 15 },
+  valueEdges: { expected: 845, delta: 10 },
+  typeEdges: { expected: 562, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -326,11 +330,13 @@ const GOLDEN = {
 // 304/1375/820/555 -> 305/1384/826/558. B4a prompt execution override adds the
 // runtime `isPlainObject` import in dispatch-agent-step: one type edge becomes
 // a value edge, 305/1384/826/558 -> 305/1384/827/557.
+// Slice 1A (bounded @trailstep/core invocation-frame replay):
+// 305/1384/827/557 -> 306/1407/845/562.
 const MEASURED = {
-  files: 305,
-  edges: 1384,
-  valueEdges: 827,
-  typeEdges: 557,
+  files: 306,
+  edges: 1407,
+  valueEdges: 845,
+  typeEdges: 562,
 } as const;
 
 function expectWithin(

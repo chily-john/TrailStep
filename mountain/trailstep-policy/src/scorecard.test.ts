@@ -280,8 +280,13 @@ describe("golden scorecard over engine/core/src", () => {
     // type edges). B4a prompt execution override adds a runtime `isPlainObject`
     // import in dispatch-agent-step (one type edge becomes a value edge):
     // edges 1384/826/558 -> 1384/827/557.
-    expect(first.files.production).toBe(305);
-    expect(first.edges.production).toEqual({ total: 1384, value: 827, type: 557 });
+    // Slice 1A (bounded @trailstep/core invocation-frame replay) adds the
+    // invocation-frame replay state machine and target-branch helper while
+    // folding the invocation context types into step.types (deleting
+    // run-continuation.types): production files 305 -> 306, edges 1384/827/557
+    // -> 1407/845/562.
+    expect(first.files.production).toBe(306);
+    expect(first.edges.production).toEqual({ total: 1407, value: 845, type: 562 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -350,7 +355,7 @@ describe("golden scorecard over engine/core/src", () => {
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(113);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(115);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

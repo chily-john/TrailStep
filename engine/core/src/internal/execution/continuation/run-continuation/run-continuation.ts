@@ -6,9 +6,13 @@ import { isDoneNode } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import { abortedSignalMarker, readCancellationMarker } from "../../cancellation/cancellation.js";
 import { stepExecutionFailure } from "../../failures/failures.js";
-import type { WorkflowInvocationFrame } from "./run-continuation.types.js";
 import { runStepExecution } from "./run-step-execution.js";
-import type { RunContinuationOptions, RunContinuationResult } from "./step/step.js";
+import type {
+  RunContinuationOptions,
+  RunContinuationResult,
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
+} from "./step/step.js";
 import {
   continuationFailure,
   errorMessage,
@@ -16,16 +20,24 @@ import {
   shapeContinuationNode,
 } from "./step/step.js";
 import {
-  splitPostContinuationForInvocationFrames,
+  frameInvocationContext,
+  invocationContextForWorkflow,
   splitPostContinuations,
+  splitPostStagesForContinuation,
 } from "./workflow-invocation.js";
 
 export type {
+  ContinuationPostHandler,
   ResumeWaitOptions,
   RunContinuationOptions,
   RunContinuationResult,
+  StepPostContinuations,
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
 } from "./step/step.js";
 export {
+  errorMessage,
+  failureFromError,
   type StepPhaseDoAction,
   type StepPhasePromptAction,
   type StepPhaseWaitAction,
@@ -39,6 +51,14 @@ export {
   claimWaitId,
   waitPhaseMatchesId,
 } from "./wait/wait.js";
+export {
+  frameInvocationContext,
+  invocationContextForWorkflow,
+  rootInvocationContextForWorkflow,
+  type SplitPostStage,
+  splitPostContinuations,
+  splitPostStagesForContinuation,
+} from "./workflow-invocation.js";
 
 /**
  * The single forwarding rule for the internal runtime-options carrier.
@@ -84,12 +104,22 @@ export async function runContinuation(
   // artifact directories collide with/shadow the pre-resume steps' dirs.
   let executedSteps = options.initialExecutedSteps ?? 0;
   let pendingResumeWait = options.resumeWait;
-  const invocationFrames: WorkflowInvocationFrame[] = [];
-  let currentWorkflowId = options.workflowId;
-  let currentWorkflowAgents = runtime.workflowAgents;
-  let currentWorkflowTimeout = runtime.workflowTimeout;
-  let currentWorkflowRetry = runtime.workflowRetry;
-  let currentWorkflowOutputSchema: ReturnType<typeof normalizeShape> | undefined;
+  const invocationFrames: WorkflowInvocationFrame[] = [...(options.initialInvocationFrames ?? [])];
+  const initialContext = options.initialWorkflowContext;
+  let currentWorkflowId = initialContext?.workflowId ?? options.workflowId;
+  let currentWorkflowAgents = initialContext?.workflowAgents ?? runtime.workflowAgents;
+  let currentWorkflowTimeout = initialContext?.workflowTimeout ?? runtime.workflowTimeout;
+  let currentWorkflowRetry = initialContext?.workflowRetry ?? runtime.workflowRetry;
+  let currentWorkflowOutputSchema = initialContext?.workflowOutputSchema;
+  const currentWorkflowContext = (): WorkflowInvocationContext => ({
+    workflowId: currentWorkflowId,
+    workflowAgents: currentWorkflowAgents,
+    ...(currentWorkflowTimeout === undefined ? {} : { workflowTimeout: currentWorkflowTimeout }),
+    ...(currentWorkflowRetry === undefined ? {} : { workflowRetry: currentWorkflowRetry }),
+    ...(currentWorkflowOutputSchema === undefined
+      ? {}
+      : { workflowOutputSchema: currentWorkflowOutputSchema }),
+  });
 
   const splitPostContinuationsForCurrentFrames = (
     postContinuation:
@@ -97,12 +127,13 @@ export async function runContinuation(
       | undefined,
   ) =>
     splitPostContinuations(
-      postContinuation,
-      splitPostContinuationForInvocationFrames(
-        invocationFrames,
+      splitPostStagesForContinuation({
+        postContinuation,
+        context: currentWorkflowContext(),
+        frames: invocationFrames,
         currentWorkflowOutputSchema,
         currentWorkflowId,
-      ),
+      }),
     );
 
   runLoop: while (true) {
@@ -140,11 +171,12 @@ export async function runContinuation(
           return { status: "failure", failure: failureFromError(error) };
         }
 
-        currentWorkflowId = frame.workflowId;
-        currentWorkflowAgents = frame.workflowAgents;
-        currentWorkflowTimeout = frame.workflowTimeout;
-        currentWorkflowRetry = frame.workflowRetry;
-        currentWorkflowOutputSchema = frame.workflowOutputSchema;
+        const callerContext = frameInvocationContext(frame);
+        currentWorkflowId = callerContext.workflowId;
+        currentWorkflowAgents = callerContext.workflowAgents;
+        currentWorkflowTimeout = callerContext.workflowTimeout;
+        currentWorkflowRetry = callerContext.workflowRetry;
+        currentWorkflowOutputSchema = callerContext.workflowOutputSchema;
 
         if (frame.postContinuation !== undefined) {
           try {
@@ -204,15 +236,12 @@ export async function runContinuation(
           ? {}
           : { postContinuation: invocation.postContinuation }),
       });
-      currentWorkflowId = invocation.workflow.id;
-      currentWorkflowAgents = invocation.workflow.agents ?? {};
-      currentWorkflowTimeout = invocation.workflow.timeout;
-      currentWorkflowRetry = invocation.workflow.retry;
-      currentWorkflowOutputSchema = invocation.workflow.outputShape
-        ? normalizeShape(invocation.workflow.outputShape)
-        : invocation.workflow.output === undefined
-          ? undefined
-          : normalizeShape(invocation.workflow.output);
+      const calleeContext = invocationContextForWorkflow(invocation.workflow);
+      currentWorkflowId = calleeContext.workflowId;
+      currentWorkflowAgents = calleeContext.workflowAgents;
+      currentWorkflowTimeout = calleeContext.workflowTimeout;
+      currentWorkflowRetry = calleeContext.workflowRetry;
+      currentWorkflowOutputSchema = calleeContext.workflowOutputSchema;
       node = invocation.workflow.start(input);
       source = `workflow.start for workflow ${invocation.workflow.id}`;
       continue;
@@ -229,7 +258,9 @@ export async function runContinuation(
       splitPostContinuations: splitPostContinuationsForCurrentFrames,
     });
     if (shaped.kind === "result") {
-      return shaped.result;
+      return shaped.result.status === "split"
+        ? { ...shaped.result, workflowContext: currentWorkflowContext() }
+        : shaped.result;
     }
     source = shaped.source;
 
@@ -295,7 +326,9 @@ export async function runContinuation(
     });
 
     if (outcome.kind === "result") {
-      return outcome.result;
+      return outcome.result.status === "split"
+        ? { ...outcome.result, workflowContext: currentWorkflowContext() }
+        : outcome.result;
     }
 
     node = outcome.node;

@@ -4,8 +4,11 @@ import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult } from "../../../authoring/step/step.js";
 import { isStepNode } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
+import type {
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
+} from "../../continuation/continuation.js";
 import {
-  type BranchRecord,
   branchContainer,
   branchHasChildBranches,
   type CompletedStepAttempt,
@@ -14,16 +17,26 @@ import {
   joinParallel,
   type PendingParallelJoin,
   pairCompletedStepAttempts,
-  pairStepAttempts,
   parallelBranchMatchForAttempt,
   readAttemptBranchId,
   readBranchKeys,
   readBranchRecords,
   readParallelBranchOutput,
-  registerParallelBranchNodes,
   replayCompletedStepNode,
   replayFailure,
 } from "./completed-history-support.js";
+import {
+  createReplayInvocationState,
+  type ReplayInvocationState,
+  settleReplayContinuation,
+  snapshotReplayInvocationState,
+} from "./invocation-frame-replay.js";
+import {
+  attemptInWorkflowScope,
+  isBranchTargetAncestor,
+  registerContainerChildren,
+  resolveTargetBranch,
+} from "./replay-target-branch.js";
 
 export {
   nonIdempotentReplayRefusal,
@@ -36,14 +49,21 @@ export async function walkCompletedHistory(options: {
   readonly startNode: ContinuationResult;
   readonly events: readonly Event[];
   readonly runDir: string;
+  readonly initialWorkflowContext: WorkflowInvocationContext;
+  readonly initialInvocationFrames?: readonly WorkflowInvocationFrame[];
+  readonly rootWorkflowId: string;
   readonly targetStepId?: string;
   readonly targetBranchId?: string;
   readonly targetBranchKey?: string;
+  readonly stopAtBranchKey?: string;
 }): Promise<
   | {
       readonly status: "success";
       readonly node: ContinuationResult;
       readonly branchNodes: Map<string, ContinuationResult>;
+      readonly branchContexts: ReadonlyMap<string, WorkflowInvocationContext>;
+      readonly invocationFrames: readonly WorkflowInvocationFrame[];
+      readonly workflowContext: WorkflowInvocationContext;
       readonly targetBranchKey?: string;
     }
   | { readonly status: "failure"; readonly failure: Failure }
@@ -52,6 +72,13 @@ export async function walkCompletedHistory(options: {
   const branchKeyByBranchId = readBranchKeys(options.events);
   const branchRecords = readBranchRecords(options.events);
   const branchNodes = new Map<string, ContinuationResult>();
+  const branchContexts = new Map<string, WorkflowInvocationContext>();
+  const state = createReplayInvocationState({
+    context: options.initialWorkflowContext,
+    ...(options.initialInvocationFrames === undefined
+      ? {}
+      : { frames: options.initialInvocationFrames }),
+  });
   const completedBranchIds = new Set<string>();
   for (const attempt of completedAttempts) {
     const branchId = readAttemptBranchId(attempt.completedEvent);
@@ -109,151 +136,58 @@ export async function walkCompletedHistory(options: {
     branchRecords,
     branchKeyByBranchId,
     branchNodes,
+    branchContexts,
     consumed: new Set<number>(),
+    rootWorkflowId: options.rootWorkflowId,
     ...(targetBranchId === undefined ? {} : { targetBranchId }),
+    ...(options.stopAtBranchKey === undefined ? {} : { stopAtBranchKey: options.stopAtBranchKey }),
   };
 
   const startContainer = branchContainer(options.startNode);
   if (startContainer !== undefined) {
-    registerParallelBranchNodes(startContainer.children, [0], branchNodes);
+    registerContainerChildren({
+      container: startContainer,
+      basePath: [0],
+      state,
+      context,
+    });
   }
 
   const walked = await walkAttempts({
     startNode: options.startNode,
     attempts: completedAttempts,
     context,
+    state,
+    containerBasePath: [0],
   });
   if (walked.status === "failure") {
     return walked;
   }
+  const snapshot = snapshotReplayInvocationState(state);
   return {
     status: "success",
     node: walked.node,
     branchNodes,
+    branchContexts,
+    invocationFrames: snapshot.invocationFrames,
+    workflowContext: snapshot.workflowContext,
     ...(targetBranch.branchKey === undefined ? {} : { targetBranchKey: targetBranch.branchKey }),
   };
-}
-
-function resolveTargetBranch(options: {
-  readonly events: readonly Event[];
-  readonly branchRecords: ReadonlyMap<string, BranchRecord>;
-  readonly targetStepId?: string;
-  readonly targetBranchId?: string;
-  readonly targetBranchKey?: string;
-}): { readonly branchId?: string; readonly branchKey?: string } {
-  const { branchRecords, targetBranchId, targetBranchKey, targetStepId } = options;
-  let resolved: { readonly branchId?: string; readonly branchKey?: string } = {};
-  if (targetBranchId !== undefined) {
-    const record = branchRecords.get(targetBranchId);
-    resolved =
-      record === undefined
-        ? {
-            branchId: targetBranchId,
-            ...(targetBranchKey === undefined ? {} : { branchKey: targetBranchKey }),
-          }
-        : {
-            branchId: record.branchId,
-            ...(record.branchKey === undefined
-              ? targetBranchKey === undefined
-                ? {}
-                : { branchKey: targetBranchKey }
-              : { branchKey: record.branchKey }),
-          };
-  } else if (targetBranchKey !== undefined) {
-    for (const record of branchRecords.values()) {
-      if (record.branchKey === targetBranchKey) {
-        resolved = { branchId: record.branchId, branchKey: targetBranchKey };
-        break;
-      }
-    }
-    if (resolved.branchId === undefined) {
-      resolved = { branchKey: targetBranchKey };
-    }
-  }
-  if (resolved.branchId === undefined && targetStepId !== undefined) {
-    resolved = latestAttemptBranchIdentity(options.events, branchRecords, targetStepId);
-  }
-  if (
-    targetBranchId === undefined &&
-    targetStepId !== undefined &&
-    resolved.branchId !== undefined &&
-    !branchSubtreeHasAttemptForStep(options.events, branchRecords, resolved.branchId, targetStepId)
-  ) {
-    const attemptIdentity = latestAttemptBranchIdentity(
-      options.events,
-      branchRecords,
-      targetStepId,
-    );
-    if (attemptIdentity.branchId !== undefined) {
-      resolved = attemptIdentity;
-    }
-  }
-  return resolved;
-}
-
-function latestAttemptBranchIdentity(
-  events: readonly Event[],
-  branchRecords: ReadonlyMap<string, BranchRecord>,
-  stepId: string,
-): { readonly branchId?: string; readonly branchKey?: string } {
-  let branchId: string | undefined;
-  for (const attempt of pairStepAttempts(events)) {
-    if (attempt.stepId !== stepId) continue;
-    // The latest attempt for this step id decides the identity: an undecorated
-    // latest attempt must not inherit an unrelated older attempt's branch
-    // identity (duplicate step ids across parallel branches).
-    branchId =
-      (attempt.terminalEvent === undefined
-        ? undefined
-        : readAttemptBranchId(attempt.terminalEvent)) ?? readAttemptBranchId(attempt.startedEvent);
-  }
-  if (branchId === undefined) {
-    return {};
-  }
-  const branchKey = branchRecords.get(branchId)?.branchKey;
-  return { branchId, ...(branchKey === undefined ? {} : { branchKey }) };
-}
-
-function branchSubtreeHasAttemptForStep(
-  events: readonly Event[],
-  branchRecords: ReadonlyMap<string, BranchRecord>,
-  branchId: string,
-  stepId: string,
-): boolean {
-  return events.some((event) => {
-    if (event.stepId !== stepId) return false;
-    const eventBranchId = readAttemptBranchId(event);
-    return (
-      eventBranchId === branchId || isStrictDescendantBranch(eventBranchId, branchId, branchRecords)
-    );
-  });
-}
-
-function isBranchTargetAncestor(options: {
-  readonly branchId: string;
-  readonly targetBranchId?: string;
-  readonly branchRecords: ReadonlyMap<string, BranchRecord>;
-}): boolean {
-  const { targetBranchId, branchRecords } = options;
-  if (targetBranchId === undefined) {
-    return false;
-  }
-  return (
-    options.branchId === targetBranchId ||
-    isStrictDescendantBranch(targetBranchId, options.branchId, branchRecords)
-  );
 }
 
 async function walkAttempts(options: {
   readonly startNode: ContinuationResult;
   readonly attempts: readonly CompletedStepAttempt[];
   readonly context: CompletedWalkContext;
+  readonly state: ReplayInvocationState;
+  readonly containerBasePath: readonly number[];
 }): Promise<
   | { readonly status: "success"; readonly node: ContinuationResult }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
-  const { context } = options;
+  const { context, state } = options;
   let node: ContinuationResult = options.startNode;
+  let containerBasePath = options.containerBasePath;
   let pendingParallel: PendingParallelJoin | undefined;
   const registerJoinEntryNode = (
     ownerBranchId: string | undefined,
@@ -269,13 +203,51 @@ async function walkAttempts(options: {
         record.branchKey !== undefined
       ) {
         context.branchNodes.set(record.branchKey, joinedNode);
+        context.branchContexts.set(record.branchKey, state.current);
       }
     }
   };
+  const stopRequested = (): boolean =>
+    context.stopAtBranchKey !== undefined && context.branchNodes.has(context.stopAtBranchKey);
+  const settle = async (): Promise<
+    { readonly status: "success" } | { readonly status: "failure"; readonly failure: Failure }
+  > => {
+    const settled = await settleReplayContinuation({ node, state });
+    if (settled.status === "failure") {
+      return settled;
+    }
+    node = settled.node;
+    const container = branchContainer(node);
+    if (container !== undefined) {
+      registerContainerChildren({ container, basePath: containerBasePath, state, context });
+    }
+    return { status: "success" };
+  };
+  const joinPendingParallel = async (pending: PendingParallelJoin): Promise<ContinuationResult> => {
+    const joined = await joinParallel(pending);
+    if (pending.container.postContinuation === undefined && state.frames.length > 0) {
+      return {
+        kind: "done",
+        output: { status: "completed", branches: pending.branches },
+      };
+    }
+    return joined;
+  };
+
+  if (stopRequested()) {
+    return { status: "success", node };
+  }
 
   for (const attempt of options.attempts) {
     if (context.consumed.has(attempt.completedEventIndex)) {
       continue;
+    }
+    const settledBefore = await settle();
+    if (settledBefore.status === "failure") {
+      return settledBefore;
+    }
+    if (stopRequested()) {
+      return { status: "success", node };
     }
     const { completedEvent } = attempt;
 
@@ -291,7 +263,12 @@ async function walkAttempts(options: {
           context.branchKeyByBranchId,
         );
         if (match !== undefined) {
-          const folded = await foldParallelBranch({ match, attempt, context });
+          const folded = await foldParallelBranch({
+            match,
+            attempt,
+            context,
+            state,
+          });
           if (folded.status === "failure") {
             return folded;
           }
@@ -299,9 +276,16 @@ async function walkAttempts(options: {
           break;
         }
 
-        node = await joinParallel(pendingParallel);
+        node = await joinPendingParallel(pendingParallel);
         registerJoinEntryNode(pendingParallel.ownerBranchId, node);
         pendingParallel = undefined;
+        const joinedSettled = await settle();
+        if (joinedSettled.status === "failure") {
+          return joinedSettled;
+        }
+        if (stopRequested()) {
+          return { status: "success", node };
+        }
         continue;
       }
 
@@ -333,10 +317,22 @@ async function walkAttempts(options: {
             : context.branchRecords.get(attemptedBranchId)?.parentBranchId;
         registerJoinEntryNode(ownerBranchId, joined);
         node = joined;
+        const joinedSettled = await settle();
+        if (joinedSettled.status === "failure") {
+          return joinedSettled;
+        }
+        if (stopRequested()) {
+          return { status: "success", node };
+        }
         continue;
       }
 
-      const folded = await foldParallelBranch({ match, attempt, context });
+      const folded = await foldParallelBranch({
+        match,
+        attempt,
+        context,
+        state,
+      });
       if (folded.status === "failure") {
         return folded;
       }
@@ -373,6 +369,15 @@ async function walkAttempts(options: {
         ),
       };
     }
+    if (!attemptInWorkflowScope(completedEvent, state, context.rootWorkflowId)) {
+      return {
+        status: "failure",
+        failure: replayFailure(
+          "resume_step_id_drift",
+          `Expected completed step ${node.config.id} in workflow ${state.current.workflowId} but found it in ${completedEvent.workflowId}.`,
+        ),
+      };
+    }
 
     const replayed = await replayCompletedStepNode({
       node,
@@ -384,19 +389,31 @@ async function walkAttempts(options: {
       return replayed;
     }
     node = replayed.node;
+    const branchId = readAttemptBranchId(completedEvent);
+    containerBasePath = (branchId === undefined
+      ? undefined
+      : context.branchRecords.get(branchId)?.planPath) ?? [0];
     const container = branchContainer(node);
     if (container !== undefined) {
-      const branchId = readAttemptBranchId(completedEvent);
-      const basePath = (branchId === undefined
-        ? undefined
-        : context.branchRecords.get(branchId)?.planPath) ?? [0];
-      registerParallelBranchNodes(container.children, basePath, context.branchNodes);
+      registerContainerChildren({ container, basePath: containerBasePath, state, context });
+    }
+    if (stopRequested()) {
+      return { status: "success", node };
     }
   }
 
   if (pendingParallel !== undefined) {
-    node = await joinParallel(pendingParallel);
+    node = await joinPendingParallel(pendingParallel);
     registerJoinEntryNode(pendingParallel.ownerBranchId, node);
+    const joinedSettled = await settle();
+    if (joinedSettled.status === "failure") {
+      return joinedSettled;
+    }
+  } else {
+    const finalSettled = await settle();
+    if (finalSettled.status === "failure") {
+      return finalSettled;
+    }
   }
 
   return { status: "success", node };
@@ -417,14 +434,15 @@ async function foldParallelBranch(options: {
   readonly match: { readonly branchId: string; readonly node: ContinuationResult };
   readonly attempt: CompletedStepAttempt;
   readonly context: CompletedWalkContext;
+  readonly state: ReplayInvocationState;
 }): Promise<
   | { readonly status: "success"; readonly output: PlainObject }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
-  const { match, attempt, context } = options;
+  const { match, attempt, context, state } = options;
   const branchId = match.branchId;
   if (branchHasChildBranches(context.branchRecords, branchId)) {
-    if (!isStepNode(match.node)) {
+    if (!isStepNode(match.node) && !isWorkflowInvocationNode(match.node)) {
       if (
         !isBranchTargetAncestor({
           branchId,
@@ -459,16 +477,54 @@ async function foldParallelBranch(options: {
         ),
       };
     }
-    const replayed = await replayCompletedStepNode({
-      node: match.node,
-      attempt,
-      events: context.events,
-      runDir: context.runDir,
+    const targetInsideBranch = isBranchTargetAncestor({
+      branchId,
+      ...(context.targetBranchId === undefined ? {} : { targetBranchId: context.targetBranchId }),
+      branchRecords: context.branchRecords,
     });
-    if (replayed.status === "failure") {
-      return replayed;
+    if (isWorkflowInvocationNode(match.node) && !targetInsideBranch) {
+      const recordedOutput = await readParallelBranchOutput(
+        context.events,
+        branchId,
+        attempt.completedEvent,
+        branchOutputOptions(match, context),
+      );
+      if (!recordedOutput) {
+        return {
+          status: "failure",
+          failure: replayFailure(
+            "resume_missing_step_output",
+            `Completed parallel branch ${branchId} has no recorded output to resume from.`,
+          ),
+        };
+      }
+      return { status: "success", output: recordedOutput };
     }
-    const nestedContainer = branchContainer(replayed.node);
+    const basePath = context.branchRecords.get(branchId)?.planPath ?? [0];
+    const branchState = createReplayInvocationState({ context: state.current });
+    let nestedStart: ContinuationResult;
+    if (isStepNode(match.node)) {
+      const replayed = await replayCompletedStepNode({
+        node: match.node,
+        attempt,
+        events: context.events,
+        runDir: context.runDir,
+      });
+      if (replayed.status === "failure") {
+        return replayed;
+      }
+      nestedStart = replayed.node;
+    } else {
+      const settledInvocation = await settleReplayContinuation({
+        node: match.node,
+        state: branchState,
+      });
+      if (settledInvocation.status === "failure") {
+        return settledInvocation;
+      }
+      nestedStart = settledInvocation.node;
+    }
+    const nestedContainer = branchContainer(nestedStart);
     if (nestedContainer === undefined) {
       return {
         status: "failure",
@@ -478,8 +534,12 @@ async function foldParallelBranch(options: {
         ),
       };
     }
-    const basePath = context.branchRecords.get(branchId)?.planPath ?? [0];
-    registerParallelBranchNodes(nestedContainer.children, basePath, context.branchNodes);
+    registerContainerChildren({
+      container: nestedContainer,
+      basePath,
+      state: branchState,
+      context,
+    });
     const descendants = context.allAttempts.filter(
       (candidate) =>
         !context.consumed.has(candidate.completedEventIndex) &&
@@ -490,9 +550,11 @@ async function foldParallelBranch(options: {
         ),
     );
     const nestedWalk = await walkAttempts({
-      startNode: replayed.node,
+      startNode: nestedStart,
       attempts: descendants,
       context,
+      state: branchState,
+      containerBasePath: basePath,
     });
     if (nestedWalk.status === "failure") {
       return nestedWalk;

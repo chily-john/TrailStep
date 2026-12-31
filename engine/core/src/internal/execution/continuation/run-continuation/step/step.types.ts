@@ -1,9 +1,28 @@
+import type {
+  RetryPolicyInput,
+  TimeoutPolicyInput,
+  WorkflowAgentRole,
+} from "../../../../../contracts/agents/agents.types.js";
 import type { Failure } from "../../../../../contracts/failures/failures.js";
 import type { RunRuntimeOptions } from "../../../../../contracts/run-context/run-context.types.js";
 import type { PlainObject } from "../../../../../json/json.js";
+import type { normalizeShape } from "../../../../authoring/shape/shape.js";
 import type { ContinuationResult, ParallelOptions } from "../../../../authoring/step/step.js";
 import type { CancellationMarker } from "../../../cancellation/cancellation.js";
 import type { ResumedWaitDetails, WaitingWait } from "../wait/wait.js";
+
+export interface WorkflowInvocationContext {
+  readonly workflowId: string;
+  readonly workflowAgents: Readonly<Record<string, WorkflowAgentRole>>;
+  readonly workflowTimeout?: TimeoutPolicyInput;
+  readonly workflowRetry?: RetryPolicyInput;
+  readonly workflowOutputSchema?: ReturnType<typeof normalizeShape>;
+}
+
+export interface WorkflowInvocationFrame extends WorkflowInvocationContext {
+  readonly invocationWorkflowId: string;
+  readonly postContinuation?: ContinuationPostHandler;
+}
 
 export interface RunContinuationOptions extends RunRuntimeOptions {
   readonly node: ContinuationResult;
@@ -44,6 +63,17 @@ export interface RunContinuationOptions extends RunRuntimeOptions {
   /** Explicit/test seam for whether interactive steps have an attached TTY. */
   readonly interactiveAttached: RunRuntimeOptions["interactiveAttached"];
   readonly resumeWait?: ResumeWaitOptions;
+  /**
+   * Reconstructed invocation frame stack for a resumed continuation. Frames
+   * pop on `done` (validating each invoked output and running its post), so a
+   * live branch child starts with an empty stack plus `initialWorkflowContext`.
+   */
+  readonly initialInvocationFrames?: readonly WorkflowInvocationFrame[];
+  /**
+   * Reconstructed current workflow context (id/agents/timeout/retry/output
+   * schema) for a resumed continuation or a live branch child.
+   */
+  readonly initialWorkflowContext?: WorkflowInvocationContext;
   readonly returnContinuationArrays?: boolean;
   /**
    * Durable scheduler branch executing this continuation (A2b). Authoritative
@@ -79,6 +109,17 @@ export interface ResumeWaitOptions {
    * the caller resumes from the node it would otherwise run from.
    */
   readonly startNode?: ContinuationResult;
+  /**
+   * Branch container workflow context reconstructed from replay, used when a
+   * live branch child resumes inside an invocation frame chain.
+   */
+  readonly workflowContext?: WorkflowInvocationContext;
+  /**
+   * Reconstructed invocation frames for an unsplit root wait resume (the
+   * main continuation), omitted for branch children whose done must not pop
+   * enclosing stage frames.
+   */
+  readonly invocationFrames?: readonly WorkflowInvocationFrame[];
 }
 
 export type ContinuationPostHandler = (
@@ -94,6 +135,11 @@ export type StepPostContinuations = {
    * enclosing workflow invocation posts) must compose after a split join.
    */
   readonly afterPostContinuations?: readonly ContinuationPostHandler[];
+  /**
+   * Workflow context each post stage's returned continuation runs under,
+   * aligned with `[postContinuation, afterPostContinuation, ...afterPostContinuations]`.
+   */
+  readonly postStageContexts?: readonly (WorkflowInvocationContext | undefined)[];
 };
 
 export type RunContinuationResult =
@@ -111,4 +157,6 @@ export type RunContinuationResult =
       readonly postContinuation?: ContinuationPostHandler;
       readonly afterPostContinuation?: ContinuationPostHandler;
       readonly afterPostContinuations?: readonly ContinuationPostHandler[];
+      readonly postStageContexts?: readonly (WorkflowInvocationContext | undefined)[];
+      readonly workflowContext?: WorkflowInvocationContext;
     };

@@ -211,6 +211,12 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     isWaitContinueTrackResume: invocation.isWaitContinueTrackResume,
     resumeWaitBranchOutput: invocation.resumeWaitBranchOutput,
     ...(invocation.retryBranchId === undefined ? {} : { retryBranchId: invocation.retryBranchId }),
+    ...(invocation.initialInvocationFrames === undefined
+      ? {}
+      : { initialInvocationFrames: invocation.initialInvocationFrames }),
+    ...(invocation.initialWorkflowContext === undefined
+      ? {}
+      : { initialWorkflowContext: invocation.initialWorkflowContext }),
     emitBranchEvent: session.emitBranchEvent,
     previousEvents: session.events,
     workers: options.scheduler?.workers,

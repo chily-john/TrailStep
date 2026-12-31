@@ -4,6 +4,10 @@ import type { PlainObject } from "../../../../json/json.js";
 import type { StepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
+import type {
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
+} from "../../continuation/continuation.js";
 import {
   nonIdempotentReplayRefusal,
   readAttemptBranchId,
@@ -35,6 +39,8 @@ export async function replayToCancelledStep<
       readonly retriedStepId: string;
       readonly sourceCancellationEventId: string;
       readonly branchId?: string;
+      readonly invocationFrames: readonly WorkflowInvocationFrame[];
+      readonly workflowContext: WorkflowInvocationContext;
     }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
@@ -158,6 +164,8 @@ export async function replayToCancelledStep<
     retriedStepId: cancelledStepId,
     sourceCancellationEventId: cancelledEvent.id,
     ...(targetIdentity.branchId === undefined ? {} : { branchId: targetIdentity.branchId }),
+    invocationFrames: replay.invocationFrames,
+    workflowContext: replay.workflowContext,
   };
 }
 

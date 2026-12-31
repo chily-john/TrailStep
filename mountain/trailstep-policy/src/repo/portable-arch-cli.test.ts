@@ -225,8 +225,10 @@ describe("portable architecture CLI entry", () => {
     // review/retro/schedule work: 1267 -> 1325 files and 3867 -> 4062 edges.
     // Final Phase C implementation-loop slice: 1325 -> 1334 files and 4062 ->
     // 4102 edges.
-    expect(written.files.total).toBe(1334);
-    expect(written.edges.total).toBe(4102);
+    // Slice 1A (bounded @trailstep/core invocation-frame replay): 1334 -> 1337
+    // files and 4102 -> 4133 edges.
+    expect(written.files.total).toBe(1337);
+    expect(written.edges.total).toBe(4133);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

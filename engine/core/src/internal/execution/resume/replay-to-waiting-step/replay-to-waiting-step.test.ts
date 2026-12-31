@@ -697,3 +697,186 @@ describe("replayToWaitingStep dynamic parallel branch history", () => {
     expect(result.failure.code).toBe("resume_step_id_drift");
   });
 });
+
+describe("replayToWaitingStep invoked-stage waits", () => {
+  async function runInvokedStageWaitFixture() {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-invoked-stage-wait-"));
+    const stageWait = step({ id: "invoked-stage-wait" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve invoked stage wait?",
+        output: { approved: "boolean" },
+      })
+      .do(() => done({ approved: true }));
+    const StageWorkflow = defineWorkflow<{ value: number }, { approved: boolean }>({
+      id: "invoked-stage-wait-workflow",
+      inputShape: { value: "number" },
+      outputShape: { approved: "boolean" },
+      start() {
+        return stageWait({});
+      },
+    });
+    const boundary = step({ id: "invoked-stage-wait-boundary" }).do((input: { value: number }) =>
+      StageWorkflow(input),
+    );
+    const workflow: Workflow<{ value: number }, PlainObject> = {
+      id: "invoked-stage-wait-composition",
+      inputShape: { value: "number" },
+      start(input) {
+        return boundary(input);
+      },
+    };
+    const waiting = await runWorkflow({
+      workflow,
+      input: { value: 1 },
+      runName: "invoked-stage-wait",
+      cwd,
+    });
+    expect(waiting.status).toBe("waiting");
+    return {
+      workflow,
+      runDir: waiting.runDir,
+      events: await readRunEvents(waiting.runDir),
+    };
+  }
+
+  it("returns the invocation frame and stage context for a wait inside an invoked stage", async () => {
+    const fixture = await runInvokedStageWaitFixture();
+    const result = await replayToWaitingStep({
+      workflow: fixture.workflow,
+      events: fixture.events,
+      runDir: fixture.runDir,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(`${result.failure.code}: ${result.failure.message}`);
+    }
+    expect(result.resumedStepId).toBe("invoked-stage-wait");
+    expect(result.invocationFrames).toHaveLength(1);
+    expect(result.invocationFrames[0]?.invocationWorkflowId).toBe("invoked-stage-wait-workflow");
+    expect(result.workflowContext.workflowId).toBe("invoked-stage-wait-workflow");
+    expect(result.branchWorkflowContext).toBeUndefined();
+  });
+
+  it("replays a wait in a post-join stage whose workflow has parallel(...).post(...)", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-invoked-post-join-wait-"));
+    const branchA = step({ id: "invoked-post-wait-a" }).do(() => done({ value: "a" }));
+    const branchB = step({ id: "invoked-post-wait-b" }).do(() => done({ value: "b" }));
+    const joinWait = step({ id: "invoked-post-join-wait" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve post join wait?",
+        output: { approved: "boolean" },
+      })
+      .do(() => done({ approved: true }));
+    const StageWorkflow = defineWorkflow<{ value: number }, { approved: boolean }>({
+      id: "invoked-post-join-workflow",
+      inputShape: { value: "number" },
+      outputShape: { approved: "boolean" },
+      start() {
+        return parallel<{ approved: boolean }>([branchA({}), branchB({})]).post(() => joinWait({}));
+      },
+    });
+    const boundary = step({ id: "invoked-post-join-boundary" }).do((input: { value: number }) =>
+      StageWorkflow(input),
+    );
+    const workflow: Workflow<{ value: number }, PlainObject> = {
+      id: "invoked-post-join-composition",
+      inputShape: { value: "number" },
+      start(input) {
+        return boundary(input);
+      },
+    };
+    const waiting = await runWorkflow({
+      workflow,
+      input: { value: 1 },
+      runName: "invoked-post-join-wait",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error(`expected waiting, received ${waiting.status}`);
+    }
+    const events = await readRunEvents(waiting.runDir);
+    const result = await replayToWaitingStep({
+      workflow,
+      events,
+      runDir: waiting.runDir,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(`${result.failure.code}: ${result.failure.message}`);
+    }
+    expect(result.resumedStepId).toBe("invoked-post-join-wait");
+    expect(result.workflowContext.workflowId).toBe("invoked-post-join-workflow");
+    expect(result.invocationFrames).toHaveLength(1);
+  });
+
+  it("returns the stage container context for a branch-scoped wait inside a stage parallel", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-invoked-stage-branch-wait-"));
+    const waitBranch = step({ id: "invoked-stage-branch-wait" })
+      .wait({
+        id: "approval",
+        kind: "input",
+        message: "Approve stage branch?",
+        output: { approved: "boolean" },
+      })
+      .do(() => done({ value: "waited" }));
+    const quickBranch = step({ id: "invoked-stage-branch-quick" }).do(() =>
+      done({ value: "quick" }),
+    );
+    const StageWorkflow = defineWorkflow<{ value: number }, PlainObject>({
+      id: "invoked-stage-branch-workflow",
+      inputShape: { value: "number" },
+      start() {
+        return parallel<PlainObject>([waitBranch({}), quickBranch({})]);
+      },
+    });
+    const boundary = step({ id: "invoked-stage-branch-boundary" }).do((input: { value: number }) =>
+      StageWorkflow(input),
+    );
+    const workflow: Workflow<{ value: number }, PlainObject> = {
+      id: "invoked-stage-branch-composition",
+      inputShape: { value: "number" },
+      start(input) {
+        return boundary(input);
+      },
+    };
+    const waiting = await runWorkflow({
+      workflow,
+      input: { value: 1 },
+      runName: "invoked-stage-branch-wait",
+      cwd,
+      scheduler: { workers: 1 },
+    });
+    expect(waiting.status).toBe("waiting");
+    if (waiting.status !== "waiting") {
+      throw new Error(`expected waiting, received ${waiting.status}`);
+    }
+    const events = await readRunEvents(waiting.runDir);
+    const waitStart = events.find((event) => event.type === "wait.started");
+    const branchId = waitStart?.payload.branchId;
+    expect(typeof branchId).toBe("string");
+    if (typeof branchId !== "string") {
+      throw new Error("expected wait branch identity");
+    }
+    const result = await replayToWaitingStep({
+      workflow,
+      events,
+      runDir: waiting.runDir,
+      branchId,
+    });
+
+    expect(result.status).toBe("success");
+    if (result.status !== "success") {
+      throw new Error(`${result.failure.code}: ${result.failure.message}`);
+    }
+    expect(result.resumedStepId).toBe("invoked-stage-branch-wait");
+    expect(result.branchWorkflowContext?.workflowId).toBe("invoked-stage-branch-workflow");
+  });
+});

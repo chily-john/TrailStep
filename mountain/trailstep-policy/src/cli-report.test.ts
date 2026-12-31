@@ -269,19 +269,19 @@ describe("real registry", () => {
       layer: "runtime",
       gate: "block",
       files: {
-        total: 452,
-        production: 309,
-        tests: 143,
+        total: 455,
+        production: 310,
+        tests: 145,
         components: 0,
       },
       edges: {
-        total: 1832,
+        total: 1863,
         production: {
-          total: 1388,
-          value: 827,
-          type: 561,
+          total: 1411,
+          value: 845,
+          type: 566,
         },
-        test: 444,
+        test: 452,
         component: {
           total: 0,
           value: 0,
@@ -810,16 +810,24 @@ describe("real registry", () => {
     // command-key validator): flows production edges stay 532 but value 387 ->
     // 388 and type 145 -> 144; aggregate stays 4102 files/edges with production
     // value 1992 -> 1993 and type 1012 -> 1011.
+    // Slice 1A (bounded @trailstep/core invocation-frame replay) adds the
+    // invocation-frame replay state machine and target-branch extraction while
+    // removing run-continuation.types: core files 452 -> 455 (production
+    // 309 -> 310, tests 143 -> 145) and edges 1832 -> 1863 (production 1388 ->
+    // 1411: value 827 -> 845, type 561 -> 566; test 444 -> 452). Aggregate files
+    // 1334 -> 1337 (production 895 -> 896, tests 438 -> 440) and edges 4102 ->
+    // 4133 (production 3004 -> 3027: value 1993 -> 2011, type 1011 -> 1016;
+    // test 1095 -> 1103).
     expect(report.scorecard.files).toEqual({
-      total: 1334,
-      production: 895,
-      tests: 438,
+      total: 1337,
+      production: 896,
+      tests: 440,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4102,
-      production: { total: 3004, value: 1993, type: 1011 },
-      test: 1095,
+      total: 4133,
+      production: { total: 3027, value: 2011, type: 1016 },
+      test: 1103,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

@@ -13,6 +13,11 @@ import {
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
 import { deriveRunState } from "../../../run-store/run-state/run-state.js";
 import {
+  rootInvocationContextForWorkflow,
+  type WorkflowInvocationContext,
+  type WorkflowInvocationFrame,
+} from "../../continuation/continuation.js";
+import {
   branchScopedReplayEvents,
   recordedBranchIdentityForAttempt,
   recordedBranchKeyForBranchId,
@@ -30,7 +35,7 @@ import {
   stepStartedOrdinalBefore,
 } from "./replay-wait-events.js";
 import { replayWaitingStepPrefix } from "./replay-waiting-step-prefix.js";
-import { branchEntryNode, resolveBranchNode } from "./resolve-branch-node.js";
+import { branchEntryState, resolveBranchNode } from "./resolve-branch-node.js";
 
 export interface ReplayToWaitingStepResult {
   readonly status: "success";
@@ -44,6 +49,15 @@ export interface ReplayToWaitingStepResult {
   readonly waitOutputs: Readonly<Record<string, PlainObject>>;
   readonly seenWaitIds: readonly string[];
   readonly branchId?: string;
+  /** Reconstructed invocation frames reaching the waiting step. */
+  readonly invocationFrames: readonly WorkflowInvocationFrame[];
+  /** Current workflow context at the waiting step. */
+  readonly workflowContext: WorkflowInvocationContext;
+  /**
+   * Branch container workflow context for a branch-scoped wait, used by a
+   * live branch child whose `done` must not pop the enclosing stage frame.
+   */
+  readonly branchWorkflowContext?: WorkflowInvocationContext;
   readonly wait: {
     readonly stepId: string;
     readonly waitId: string;
@@ -215,15 +229,28 @@ export async function replayToWaitingStep<
   const joinsPostContinuation =
     scopeBranchId !== undefined &&
     (await branchJoinsPostContinuation(options.events, scopeBranchId));
-  let resolvedBranchNode =
-    scopeBranchId === undefined
-      ? undefined
-      : resolveBranchNode({
-          workflow: options.workflow,
-          input,
-          branchId: scopeBranchId,
-          ...(recordedBranchKey === undefined ? {} : { branchKey: recordedBranchKey }),
-        });
+  const rootContext = rootInvocationContextForWorkflow(options.workflow);
+  let resolvedBranchNode: StepNode | undefined;
+  let initialInvocationFrames: readonly WorkflowInvocationFrame[] | undefined;
+  let initialWorkflowContext: WorkflowInvocationContext | undefined;
+  let branchWorkflowContext: WorkflowInvocationContext | undefined;
+  if (scopeBranchId !== undefined) {
+    const declarative = await resolveBranchNode({
+      workflow: options.workflow,
+      input,
+      branchId: scopeBranchId,
+      ...(recordedBranchKey === undefined ? {} : { branchKey: recordedBranchKey }),
+    });
+    if (declarative.status === "failure") {
+      return declarative;
+    }
+    if (declarative.resolved !== undefined) {
+      resolvedBranchNode = declarative.resolved.node as StepNode;
+      initialInvocationFrames = declarative.resolved.entryState.frames;
+      initialWorkflowContext = declarative.resolved.entryState.current;
+      branchWorkflowContext = declarative.resolved.branchWorkflowContext;
+    }
+  }
   let branchEntryFromHistory = false;
   if (
     scopeBranchId !== undefined &&
@@ -241,9 +268,19 @@ export async function replayToWaitingStep<
       events: options.events,
       runDir: options.runDir,
       branchKey: recordedBranchKey,
+      initialWorkflowContext: rootContext,
+      rootWorkflowId: options.workflow.id,
     });
     if (historyResolution.status === "success" && historyResolution.node !== undefined) {
-      resolvedBranchNode = branchEntryNode(historyResolution.node);
+      const containerContext = historyResolution.branchWorkflowContext ?? rootContext;
+      const entry = await branchEntryState(historyResolution.node, containerContext);
+      if (entry.status === "failure") {
+        return entry;
+      }
+      resolvedBranchNode = entry.node as StepNode;
+      initialInvocationFrames = entry.state.frames;
+      initialWorkflowContext = entry.state.current;
+      branchWorkflowContext = containerContext;
       branchEntryFromHistory = true;
     }
   }
@@ -267,6 +304,8 @@ export async function replayToWaitingStep<
     targetStepId: pendingWait.stepId,
     runDir: options.runDir,
     ...(resolvedBranchNode === undefined ? {} : { startNode: resolvedBranchNode }),
+    ...(initialInvocationFrames === undefined ? {} : { initialInvocationFrames }),
+    ...(initialWorkflowContext === undefined ? {} : { initialWorkflowContext }),
     ...(targetBranchId === undefined ? {} : { targetBranchId }),
     ...(recordedBranchKey === undefined ? {} : { targetBranchKey: recordedBranchKey }),
   });
@@ -307,6 +346,9 @@ export async function replayToWaitingStep<
     waitOutputs: prefix.waitOutputs,
     seenWaitIds: prefix.seenWaitIds,
     ...(scopeBranchId === undefined ? {} : { branchId: scopeBranchId }),
+    invocationFrames: replay.invocationFrames,
+    workflowContext: replay.workflowContext,
+    ...(branchWorkflowContext === undefined ? {} : { branchWorkflowContext }),
     wait: wait.wait,
   };
 }

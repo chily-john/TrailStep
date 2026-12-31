@@ -3,7 +3,7 @@ import type { Failure } from "../../../../contracts/failures/failures.js";
 import type { RunStateBranch } from "../../../../contracts/run-state/run-state.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import type { ContinuationResult, ParallelFailurePolicy } from "../../../authoring/step/step.js";
-import { isParallelNode } from "../../../authoring/step/step.js";
+import { isParallelNode, isStepNode } from "../../../authoring/step/step.js";
 import { isWorkflowInvocationNode } from "../../../authoring/workflow/workflow.js";
 import {
   branchSettlementForJoin,
@@ -11,7 +11,11 @@ import {
   isWaitAnswered,
   matchPlannedBranch,
 } from "../../../run-store/run-state/run-state.js";
-import type { RunContinuationResult } from "../../continuation/continuation.js";
+import {
+  type RunContinuationResult,
+  splitPostContinuations,
+  type WorkflowInvocationContext,
+} from "../../continuation/continuation.js";
 import { plannedBranchBasePath } from "../../resume/replay-completed-steps/replay-completed-steps.js";
 import {
   resolveBranchNodeFromHistory,
@@ -31,6 +35,7 @@ export async function createPersistedTrackRetryPlan(input: {
   readonly events?: readonly Event[];
   readonly runDir: string;
   readonly workflowId: string;
+  readonly workflowContext: WorkflowInvocationContext;
   readonly initialSource: string;
   readonly track?: RunWorkflowTrackRetryOptions;
 }): Promise<
@@ -109,24 +114,35 @@ export async function createPersistedTrackRetryPlan(input: {
   const pendingJoins: PendingJoin[] = [];
   if (waitAnsweredContinue) {
     for (const parent of branches.filter((branch) => branch.pendingPostJoin === true)) {
-      // A parent whose `.post` join already materialized a join-continuation
-      // branch has no pending join left to reconstruct; the join branch itself
-      // is resumed through the queue.
-      const joinAlreadyMaterialized = branches.some(
-        (branch) => branch.parentBranchId === parent.branchId && branch.joinContinuation === true,
-      );
-      if (joinAlreadyMaterialized) {
-        continue;
-      }
       const children = branches.filter((branch) => branch.parentBranchId === parent.branchId);
       if (children.length === 0) {
         return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
+      }
+      const materializedJoinBranches = children.filter(
+        (branch) => branch.joinContinuation === true,
+      );
+      const selectedMaterializedJoinBranches = materializedJoinBranches.filter((branch) =>
+        selection.branchIds.has(branch.branchId),
+      );
+      if (materializedJoinBranches.length > 0) {
+        if (selectedMaterializedJoinBranches.length === 0) {
+          continue;
+        }
+        // Non-invocation splits materialize their single post stage as the join
+        // branch; there are no further enclosing-frame post stages to rebuild.
+        if (
+          selectedMaterializedJoinBranches.every((branch) => branch.workflowId === input.workflowId)
+        ) {
+          continue;
+        }
       }
       const splitNode = await resolveParallelSplitNodeFromHistory({
         startNode: plannedStart,
         events,
         runDir: input.runDir,
         branchId: parent.branchId,
+        initialWorkflowContext: input.workflowContext,
+        rootWorkflowId: input.workflowId,
       });
       if (splitNode.status === "failure") {
         return {
@@ -134,13 +150,49 @@ export async function createPersistedTrackRetryPlan(input: {
           failure: { status: "failure", failure: splitNode.failure },
         };
       }
-      if (!isParallelNode(splitNode.node) || splitNode.node.postContinuation === undefined) {
+      if (!isParallelNode(splitNode.node) || splitNode.splitPostStages.length === 0) {
         return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
       }
-      // Direct step branches inside a pending .post split remain unsupported:
-      // only a waiting workflow-invocation branch has its resume target
-      // reconstructed from completed history without replaying the parent
-      // workflow from its declarative start tree.
+      if (materializedJoinBranches.length > 0) {
+        // The first post stage already materialized its join-continuation
+        // branch (which may itself be waiting). Any later post stages (for
+        // example the enclosing invocation frame's post) remain pending for
+        // that materialized branch.
+        const remainingStages = splitNode.splitPostStages.slice(materializedJoinBranches.length);
+        const remainingFields = splitPostContinuations(remainingStages);
+        const remainingFirst = remainingFields.postContinuation;
+        if (remainingFirst === undefined) {
+          continue;
+        }
+        for (const joinBranch of selectedMaterializedJoinBranches) {
+          pendingJoins.push({
+            parentBranchId: parent.branchId,
+            childBranchIds: [joinBranch.branchId],
+            source: parent.splitSource ?? parent.source,
+            failurePolicy: joinBranch.failurePolicy ?? parent.failurePolicy ?? "fail-fast",
+            postContinuation: async (aggregateOutput) => {
+              const branches = aggregateOutput.branches as Record<string, PlainObject> | undefined;
+              const [output] = Object.values(branches ?? {});
+              return await remainingFirst(output ?? {});
+            },
+            ...(remainingFields.afterPostContinuation === undefined
+              ? {}
+              : { afterPostContinuation: remainingFields.afterPostContinuation }),
+            ...(remainingFields.afterPostContinuations === undefined
+              ? {}
+              : { afterPostContinuations: remainingFields.afterPostContinuations }),
+            ...(remainingFields.postStageContexts === undefined
+              ? {}
+              : { postStageContexts: remainingFields.postStageContexts }),
+            completed: {},
+          });
+        }
+        continue;
+      }
+      // Selected child branches may be workflow invocation branches, or steps
+      // inside a split produced within an invocation frame; other split shapes
+      // remain unsupported.
+      const splitInsideInvocationFrame = splitNode.invocationFrames.length > 0;
       for (const child of children) {
         if (!selection.branchIds.has(child.branchId)) {
           continue;
@@ -150,7 +202,11 @@ export async function createPersistedTrackRetryPlan(input: {
           branchKey === undefined
             ? undefined
             : matchPlannedBranch(splitNode.node, branchKey, plannedBranchBasePath(branchKey));
-        if (match === undefined || !isWorkflowInvocationNode(match.node)) {
+        if (
+          match === undefined ||
+          (!isWorkflowInvocationNode(match.node) &&
+            !(isStepNode(match.node) && splitInsideInvocationFrame))
+        ) {
           return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
         }
       }
@@ -166,12 +222,26 @@ export async function createPersistedTrackRetryPlan(input: {
           completed[child.branchId] = settlement;
         }
       }
+      const splitPostFields = splitPostContinuations(splitNode.splitPostStages);
+      const firstStage = splitPostFields.postContinuation;
+      if (firstStage === undefined) {
+        return { status: "failure", failure: unsupportedPostJoinRetryFailure() };
+      }
       pendingJoins.push({
         parentBranchId: parent.branchId,
         childBranchIds: children.map((child) => child.branchId),
         source: parent.splitSource ?? parent.source,
         failurePolicy,
-        postContinuation: splitNode.node.postContinuation,
+        postContinuation: firstStage,
+        ...(splitPostFields.afterPostContinuation === undefined
+          ? {}
+          : { afterPostContinuation: splitPostFields.afterPostContinuation }),
+        ...(splitPostFields.afterPostContinuations === undefined
+          ? {}
+          : { afterPostContinuations: splitPostFields.afterPostContinuations }),
+        ...(splitPostFields.postStageContexts === undefined
+          ? {}
+          : { postStageContexts: splitPostFields.postStageContexts }),
         completed,
       });
     }
@@ -180,7 +250,11 @@ export async function createPersistedTrackRetryPlan(input: {
   const queue: QueuedBranch[] = [];
   const resolvedBranchNodes = new Map<
     string,
-    | { readonly status: "success"; readonly node: ContinuationResult | undefined }
+    | {
+        readonly status: "success";
+        readonly node: ContinuationResult | undefined;
+        readonly branchWorkflowContext?: WorkflowInvocationContext;
+      }
     | { readonly status: "failure"; readonly failure: Failure }
   >();
   for (const branch of branches) {
@@ -223,6 +297,8 @@ export async function createPersistedTrackRetryPlan(input: {
           events,
           runDir: input.runDir,
           branchKey,
+          initialWorkflowContext: input.workflowContext,
+          rootWorkflowId: input.workflowId,
         });
         resolvedBranchNodes.set(branchKey, resolved);
       }
@@ -233,6 +309,12 @@ export async function createPersistedTrackRetryPlan(input: {
         };
       }
       node = resolved.node;
+      if (resolved.branchWorkflowContext !== undefined) {
+        branch.workflowContext = resolved.branchWorkflowContext;
+      }
+    }
+    if (node !== undefined && branch.workflowContext === undefined) {
+      branch.workflowContext = input.workflowContext;
     }
     if (node === undefined) {
       return {

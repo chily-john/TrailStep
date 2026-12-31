@@ -6,6 +6,12 @@ import { isParallelNode, isStepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { runContextStorage } from "../../../run-store/run-context/run-context.js";
 import { matchPlannedBranch } from "../../../run-store/run-state/run-state.js";
+import {
+  rootInvocationContextForWorkflow,
+  type SplitPostStage,
+  type WorkflowInvocationContext,
+  type WorkflowInvocationFrame,
+} from "../../continuation/continuation.js";
 import { branchSplitReplayEvents } from "./branch-replay-events.js";
 import {
   type PairedStepAttempt,
@@ -19,6 +25,7 @@ import {
   replayFailure,
   walkCompletedHistory,
 } from "./completed-history-walk.js";
+import { replaySplitPostStages } from "./invocation-frame-replay.js";
 
 export { branchScopedReplayEvents } from "./branch-replay-events.js";
 export {
@@ -26,6 +33,11 @@ export {
   plannedBranchBasePath,
   readAttemptBranchId,
 } from "./completed-history-walk.js";
+export {
+  createReplayInvocationState,
+  type ReplayInvocationState,
+  settleReplayContinuation,
+} from "./invocation-frame-replay.js";
 
 /**
  * Walks a workflow's `start(...)` continuation forward through its recorded
@@ -65,8 +77,17 @@ export async function replayCompletedSteps<
    * by branchKey instead of failing as step-id drift.
    */
   readonly targetBranchKey?: string;
+  /** Reconstructed invocation frame stack when replay starts inside a branch. */
+  readonly initialInvocationFrames?: readonly WorkflowInvocationFrame[];
+  /** Reconstructed current workflow context when replay starts inside a branch. */
+  readonly initialWorkflowContext?: WorkflowInvocationContext;
 }): Promise<
-  | { readonly status: "success"; readonly node: StepNode }
+  | {
+      readonly status: "success";
+      readonly node: StepNode;
+      readonly invocationFrames: readonly WorkflowInvocationFrame[];
+      readonly workflowContext: WorkflowInvocationContext;
+    }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
   const walked = await walkCompletedHistory({
@@ -74,6 +95,12 @@ export async function replayCompletedSteps<
     events: options.events,
     runDir: options.runDir,
     targetStepId: options.targetStepId,
+    initialWorkflowContext:
+      options.initialWorkflowContext ?? rootInvocationContextForWorkflow(options.workflow),
+    ...(options.initialInvocationFrames === undefined
+      ? {}
+      : { initialInvocationFrames: options.initialInvocationFrames }),
+    rootWorkflowId: options.workflow.id,
     ...(options.targetBranchId === undefined ? {} : { targetBranchId: options.targetBranchId }),
     ...(options.targetBranchKey === undefined ? {} : { targetBranchKey: options.targetBranchKey }),
   });
@@ -124,7 +151,12 @@ export async function replayCompletedSteps<
     return { status: "failure", failure: nonIdempotentRefusal };
   }
 
-  return { status: "success", node };
+  return {
+    status: "success",
+    node,
+    invocationFrames: walked.invocationFrames,
+    workflowContext: walked.workflowContext,
+  };
 }
 
 /**
@@ -140,15 +172,24 @@ export async function resolveBranchNodeFromHistory(options: {
   readonly events: readonly Event[];
   readonly runDir: string;
   readonly branchKey: string;
+  readonly initialWorkflowContext: WorkflowInvocationContext;
+  readonly rootWorkflowId?: string;
 }): Promise<
-  | { readonly status: "success"; readonly node: ContinuationResult | undefined }
+  | {
+      readonly status: "success";
+      readonly node: ContinuationResult | undefined;
+      readonly branchWorkflowContext?: WorkflowInvocationContext;
+    }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
   const walked = await walkCompletedHistory({
     startNode: options.startNode,
     events: options.events,
     runDir: options.runDir,
+    initialWorkflowContext: options.initialWorkflowContext,
+    rootWorkflowId: options.rootWorkflowId ?? options.initialWorkflowContext.workflowId,
     targetBranchKey: options.branchKey,
+    stopAtBranchKey: options.branchKey,
   });
   if (walked.status === "failure") {
     return walked;
@@ -156,14 +197,24 @@ export async function resolveBranchNodeFromHistory(options: {
   await hydrateAfterHistoryReplay();
   const registeredNode = walked.branchNodes.get(options.branchKey);
   if (registeredNode !== undefined) {
-    return { status: "success", node: registeredNode };
+    return {
+      status: "success",
+      node: registeredNode,
+      ...(walked.branchContexts.get(options.branchKey) === undefined
+        ? {}
+        : { branchWorkflowContext: walked.branchContexts.get(options.branchKey) }),
+    };
   }
   const match = matchPlannedBranch(
     walked.node,
     options.branchKey,
     plannedBranchBasePath(options.branchKey),
   );
-  return { status: "success", node: match?.node };
+  return {
+    status: "success",
+    node: match?.node,
+    ...(match === undefined ? {} : { branchWorkflowContext: walked.workflowContext }),
+  };
 }
 
 /**
@@ -179,20 +230,40 @@ export async function resolveParallelSplitNodeFromHistory(options: {
   readonly events: readonly Event[];
   readonly runDir: string;
   readonly branchId: string;
+  readonly initialWorkflowContext: WorkflowInvocationContext;
+  readonly rootWorkflowId?: string;
 }): Promise<
-  | { readonly status: "success"; readonly node: ContinuationResult }
+  | {
+      readonly status: "success";
+      readonly node: ContinuationResult;
+      readonly splitPostStages: readonly SplitPostStage[];
+      readonly invocationFrames: readonly WorkflowInvocationFrame[];
+    }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
   const walked = await walkCompletedHistory({
     startNode: options.startNode,
     events: branchSplitReplayEvents(options.events, options.branchId),
     runDir: options.runDir,
+    initialWorkflowContext: options.initialWorkflowContext,
+    rootWorkflowId: options.rootWorkflowId ?? options.initialWorkflowContext.workflowId,
   });
   if (walked.status === "failure") {
     return walked;
   }
   await hydrateAfterHistoryReplay();
-  return { status: "success", node: walked.node };
+  return {
+    status: "success",
+    node: walked.node,
+    invocationFrames: walked.invocationFrames,
+    splitPostStages: replaySplitPostStages({
+      node: walked.node,
+      state: {
+        frames: [...walked.invocationFrames],
+        current: walked.workflowContext,
+      },
+    }),
+  };
 }
 
 async function hydrateAfterHistoryReplay(): Promise<void> {

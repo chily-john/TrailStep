@@ -22,7 +22,11 @@ import {
   deriveRunState,
   matchPlannedBranch,
 } from "../../../run-store/run-state/run-state.js";
-import { claimWaitId, resolveStepOutputSchema } from "../../continuation/continuation.js";
+import {
+  claimWaitId,
+  resolveStepOutputSchema,
+  type WorkflowInvocationContext,
+} from "../../continuation/continuation.js";
 import { replayStepPhases } from "./replay-step-phases.js";
 
 export interface BranchRecord {
@@ -41,8 +45,11 @@ export interface CompletedWalkContext {
   readonly branchRecords: ReadonlyMap<string, BranchRecord>;
   readonly branchKeyByBranchId: ReadonlyMap<string, string>;
   readonly branchNodes: Map<string, ContinuationResult>;
+  readonly branchContexts: Map<string, WorkflowInvocationContext>;
   readonly consumed: Set<number>;
+  readonly rootWorkflowId: string;
   readonly targetBranchId?: string;
+  readonly stopAtBranchKey?: string;
 }
 
 export interface BranchContainer {

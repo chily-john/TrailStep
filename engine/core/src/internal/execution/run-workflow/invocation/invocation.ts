@@ -127,6 +127,8 @@ async function prepareResume<TInput extends PlainObject, TOutput extends PlainOb
     workflowInput,
     startNode: replay.node,
     isResume: true,
+    initialInvocationFrames: replay.invocationFrames,
+    initialWorkflowContext: replay.workflowContext,
   });
 }
 

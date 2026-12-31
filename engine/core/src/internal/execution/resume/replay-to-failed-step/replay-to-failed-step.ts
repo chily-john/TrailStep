@@ -4,6 +4,10 @@ import type { PlainObject } from "../../../../json/json.js";
 import type { StepNode } from "../../../authoring/step/step.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
+import type {
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
+} from "../../continuation/continuation.js";
 import {
   recordedBranchIdentityForAttempt,
   replayCompletedSteps,
@@ -23,6 +27,8 @@ export async function replayToFailedStep<
       readonly node: StepNode;
       readonly resumedStepId: string;
       readonly sourceFailureEventId: string;
+      readonly invocationFrames: readonly WorkflowInvocationFrame[];
+      readonly workflowContext: WorkflowInvocationContext;
     }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
@@ -153,6 +159,8 @@ export async function replayToFailedStep<
     node,
     resumedStepId: failedStepEvent.stepId,
     sourceFailureEventId: failedStepEvent.id,
+    invocationFrames: replay.invocationFrames,
+    workflowContext: replay.workflowContext,
   };
 }
 

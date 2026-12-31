@@ -1,6 +1,9 @@
 import { isFailureLikeError } from "../../../../contracts/failures/failures.js";
 import { branchSettlementForSummary } from "../../../run-store/run-state/run-state.js";
-import type { RunContinuationResult } from "../../continuation/continuation.js";
+import type {
+  RunContinuationResult,
+  WorkflowInvocationContext,
+} from "../../continuation/continuation.js";
 import {
   explicitDuplicateBranchIdFailure,
   invalidArrayCandidateFailure,
@@ -68,12 +71,21 @@ export async function runRootContinuationArrayScheduler(
   };
 
   if (options.retry !== undefined) {
+    const workflowContext: WorkflowInvocationContext = {
+      workflowId: options.workflowId,
+      workflowAgents: options.workflowAgents,
+      ...(options.workflowTimeout === undefined
+        ? {}
+        : { workflowTimeout: options.workflowTimeout }),
+      ...(options.workflowRetry === undefined ? {} : { workflowRetry: options.workflowRetry }),
+    };
     const retryPlan = await createPersistedTrackRetryPlan({
       nodes: options.nodes,
       rootIsArray: options.rootIsArray === true,
       events: options.previousEvents ?? [],
       runDir: options.runDir,
       workflowId: options.workflowId,
+      workflowContext,
       initialSource: options.initialSource,
       track: options.retry.track,
     });
@@ -110,7 +122,16 @@ export async function runRootContinuationArrayScheduler(
         },
       };
     }
-    await enqueueBranch(runtime, rootNode, undefined, options.initialSource, false);
+    await enqueueBranch(
+      runtime,
+      rootNode,
+      undefined,
+      options.initialSource,
+      false,
+      false,
+      undefined,
+      options.initialWorkflowContext,
+    );
   }
 
   const initialBranchIds = new Set(branches.map((branch) => branch.branchId));

@@ -4,6 +4,10 @@ import type { PlainObject } from "../../../json/json.js";
 import type { StepNode } from "../../authoring/step/step.js";
 import type { Workflow } from "../../authoring/workflow/workflow.js";
 import { selectLatestUnresolvedFailure } from "../../run-store/summaries/summaries.js";
+import type {
+  WorkflowInvocationContext,
+  WorkflowInvocationFrame,
+} from "../continuation/continuation.js";
 import {
   nonIdempotentReplayRefusal,
   readAttemptBranchId,
@@ -27,6 +31,8 @@ export async function replayToRetryFailure<
       readonly sourceFailureEventId: string;
       readonly sourceFailureReplayPosition: number;
       readonly branchId?: string;
+      readonly invocationFrames: readonly WorkflowInvocationFrame[];
+      readonly workflowContext: WorkflowInvocationContext;
     }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
@@ -41,7 +47,14 @@ export async function replayToRetryFailure<
     };
   }
 
-  if (failure.workflowId !== options.workflow.id) {
+  if (
+    !isAcceptedRetryWorkflowId({
+      workflowId: options.workflow.id,
+      events: options.events,
+      failureEvent: failure.event,
+      failureWorkflowId: failure.workflowId,
+    })
+  ) {
     return {
       status: "failure",
       failure: retryFailure(
@@ -129,7 +142,24 @@ export async function replayToRetryFailure<
     sourceFailureEventId: failure.sourceFailureEventId ?? failure.event.id,
     sourceFailureReplayPosition: failure.replayPosition,
     ...(targetIdentity.branchId === undefined ? {} : { branchId: targetIdentity.branchId }),
+    invocationFrames: replay.invocationFrames,
+    workflowContext: replay.workflowContext,
   };
+}
+
+function isAcceptedRetryWorkflowId(options: {
+  readonly workflowId: string;
+  readonly events: readonly Event[];
+  readonly failureEvent: Event;
+  readonly failureWorkflowId: string;
+}): boolean {
+  if (options.failureWorkflowId === options.workflowId) {
+    return true;
+  }
+  return options.events.some(
+    (event) =>
+      event.id !== options.failureEvent.id && event.workflowId === options.failureWorkflowId,
+  );
 }
 
 function eventsBeforeRetryTarget(

@@ -132,6 +132,8 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
       startNode: replay.node,
       waitResume: replay,
       isWaitContinue: true,
+      initialInvocationFrames: replay.invocationFrames,
+      initialWorkflowContext: replay.workflowContext,
     });
   }
 
@@ -225,6 +227,14 @@ export async function prepareContinue<TInput extends PlainObject, TOutput extend
       // Resume from the resolved waiting-step node so branches whose wait
       // is not their first step resume from the step they actually reached.
       startNode: replay.node,
+      ...(scopeBranchId === undefined
+        ? {
+            workflowContext: replay.workflowContext,
+            invocationFrames: replay.invocationFrames,
+          }
+        : {
+            workflowContext: replay.branchWorkflowContext ?? replay.workflowContext,
+          }),
     };
   }
 
@@ -356,6 +366,8 @@ export async function prepareRetry<TInput extends PlainObject, TOutput extends P
       startNode: replay.node,
       isRetry: true,
       ...(replay.branchId === undefined ? {} : { retryBranchId: replay.branchId }),
+      initialInvocationFrames: replay.invocationFrames,
+      initialWorkflowContext: replay.workflowContext,
     });
   }
 
@@ -393,5 +405,7 @@ export async function prepareRetry<TInput extends PlainObject, TOutput extends P
     startNode: replay.node,
     isRetry: true,
     ...(replay.branchId === undefined ? {} : { retryBranchId: replay.branchId }),
+    initialInvocationFrames: replay.invocationFrames,
+    initialWorkflowContext: replay.workflowContext,
   });
 }

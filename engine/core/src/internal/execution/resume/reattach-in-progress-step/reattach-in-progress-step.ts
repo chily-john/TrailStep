@@ -9,7 +9,12 @@ import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { resolveStepArtifactPaths } from "../../../run-store/artifacts/artifacts.js";
 import { readPlainPayload } from "../../../run-store/events/events.js";
 import { withStepContext } from "../../../run-store/run-context/run-context.js";
-import { resolveStepOutputSchema, walkStepPhases } from "../../continuation/continuation.js";
+import {
+  resolveStepOutputSchema,
+  type WorkflowInvocationContext,
+  type WorkflowInvocationFrame,
+  walkStepPhases,
+} from "../../continuation/continuation.js";
 import {
   readCompletedInteractiveOutput,
   waitForInteractiveCompletion,
@@ -53,6 +58,8 @@ export async function reattachInProgressStep<
       readonly node: ContinuationResult;
       readonly resumedStepId: string;
       readonly sourceFailureEventId: string;
+      readonly invocationFrames: readonly WorkflowInvocationFrame[];
+      readonly workflowContext: WorkflowInvocationContext;
     }
   | { readonly status: "failure"; readonly failure: Failure }
 > {
@@ -162,6 +169,8 @@ export async function reattachInProgressStep<
     node: nextNode,
     resumedStepId: anchor.stepId,
     sourceFailureEventId: anchor.id,
+    invocationFrames: replay.invocationFrames,
+    workflowContext: replay.workflowContext,
   };
 }
 

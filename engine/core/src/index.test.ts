@@ -17,6 +17,10 @@ import {
   startAgentHeartbeat,
 } from "./index.js";
 
+// The surface-lock cases parse the core entry with the TypeScript checker;
+// measured several seconds each under parallel load, so they carry an explicit slow opt-in.
+const SURFACE_TYPESCRIPT_TIMEOUT_MS = 60_000;
+
 describe("@trailstep/core public API", () => {
   it("exports TrailStep config and failure APIs", () => {
     expect(core.parseTrailStepConfig).toBeTypeOf("function");
@@ -298,63 +302,86 @@ describe("@trailstep/core ambient environment boundary", () => {
 });
 
 describe("@trailstep/core root surface exclusivity", () => {
-  it("exports no @trailstep/authoring surface name at the core package root", () => {
-    const surface = readAuthoringSurface();
-    const coreRootExports = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+  it(
+    "exports no @trailstep/authoring surface name at the core package root",
+    () => {
+      const surface = readAuthoringSurface();
+      const coreRootExports = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
 
-    expect(surface.names.length).toBeGreaterThan(0);
-    expect(coreRootExports).toContain("authoring");
-    expect(coreRootSurfaceCollisions(coreRootExports, surface.names)).toEqual([]);
-  });
+      expect(surface.names.length).toBeGreaterThan(0);
+      expect(coreRootExports).toContain("authoring");
+      expect(coreRootSurfaceCollisions(coreRootExports, surface.names)).toEqual([]);
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 
-  it("fails the intersection assertion when a root export collides with the surface list", () => {
-    const surface = readAuthoringSurface();
-    const collisionName = surface.names[0];
-    if (collisionName === undefined) {
-      throw new Error("authoring surface list must not be empty");
-    }
-    const coreRootExports = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
+  it(
+    "fails the intersection assertion when a root export collides with the surface list",
+    () => {
+      const surface = readAuthoringSurface();
+      const collisionName = surface.names[0];
+      if (collisionName === undefined) {
+        throw new Error("authoring surface list must not be empty");
+      }
+      const coreRootExports = exportedNamesOf(path.resolve(import.meta.dirname, "index.ts"));
 
-    expect(coreRootSurfaceCollisions([...coreRootExports, collisionName], surface.names)).toEqual([
-      collisionName,
-    ]);
-  });
+      expect(coreRootSurfaceCollisions([...coreRootExports, collisionName], surface.names)).toEqual(
+        [collisionName],
+      );
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 
-  it("exports exactly the pinned core root authoring namespace members", () => {
-    const surface = readAuthoringSurface();
-    const entryFile = path.resolve(import.meta.dirname, "index.ts");
-    const actual = namespaceMembersOf(entryFile, "authoring");
+  it(
+    "exports exactly the pinned core root authoring namespace members",
+    () => {
+      const surface = readAuthoringSurface();
+      const entryFile = path.resolve(import.meta.dirname, "index.ts");
+      const actual = namespaceMembersOf(entryFile, "authoring");
 
-    expect(surface.coreAuthoringNamespace.length).toBeGreaterThan(0);
-    expect(actual).toContain("defineWorkflow");
-    expect(actual).toContain("Event");
-    expect(surfaceDiff(actual, surface.coreAuthoringNamespace)).toEqual({ added: [], removed: [] });
-  });
+      expect(surface.coreAuthoringNamespace.length).toBeGreaterThan(0);
+      expect(actual).toContain("defineWorkflow");
+      expect(actual).toContain("Event");
+      expect(surfaceDiff(actual, surface.coreAuthoringNamespace)).toEqual({
+        added: [],
+        removed: [],
+      });
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 
-  it("fails the namespace equality assertion on a seeded added member", () => {
-    const surface = readAuthoringSurface();
-    const actual = namespaceMembersOf(path.resolve(import.meta.dirname, "index.ts"), "authoring");
+  it(
+    "fails the namespace equality assertion on a seeded added member",
+    () => {
+      const surface = readAuthoringSurface();
+      const actual = namespaceMembersOf(path.resolve(import.meta.dirname, "index.ts"), "authoring");
 
-    expect(
-      surfaceDiff([...actual, "seededAddedNamespaceMember"], surface.coreAuthoringNamespace),
-    ).toEqual({ added: ["seededAddedNamespaceMember"], removed: [] });
-  });
+      expect(
+        surfaceDiff([...actual, "seededAddedNamespaceMember"], surface.coreAuthoringNamespace),
+      ).toEqual({ added: ["seededAddedNamespaceMember"], removed: [] });
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 
-  it("fails the namespace equality assertion on a seeded removed member", () => {
-    const surface = readAuthoringSurface();
-    const actual = namespaceMembersOf(path.resolve(import.meta.dirname, "index.ts"), "authoring");
-    const removedName = surface.coreAuthoringNamespace[0];
-    if (removedName === undefined) {
-      throw new Error("core authoring namespace list must not be empty");
-    }
+  it(
+    "fails the namespace equality assertion on a seeded removed member",
+    () => {
+      const surface = readAuthoringSurface();
+      const actual = namespaceMembersOf(path.resolve(import.meta.dirname, "index.ts"), "authoring");
+      const removedName = surface.coreAuthoringNamespace[0];
+      if (removedName === undefined) {
+        throw new Error("core authoring namespace list must not be empty");
+      }
 
-    expect(
-      surfaceDiff(
-        actual.filter((name) => name !== removedName),
-        surface.coreAuthoringNamespace,
-      ),
-    ).toEqual({ added: [], removed: [removedName] });
-  });
+      expect(
+        surfaceDiff(
+          actual.filter((name) => name !== removedName),
+          surface.coreAuthoringNamespace,
+        ),
+      ).toEqual({ added: [], removed: [removedName] });
+    },
+    SURFACE_TYPESCRIPT_TIMEOUT_MS,
+  );
 });
 
 function expectTypeOnly<T>(): void {

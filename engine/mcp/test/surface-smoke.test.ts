@@ -39,6 +39,8 @@ function parsePayload(result: Awaited<ReturnType<Client["callTool"]>>): Record<s
   return payload;
 }
 
+/* Drives a real workflow through the in-memory MCP server and the real CLI;
+ * the explicit 120s test timeout is the justified slow opt-in under parallel load. */
 describe("MCP surface smoke (in-memory transport)", () => {
   it("lists the six static tools and drives run -> list -> watch -> answer -> resume", async () => {
     const projectDir = tmpProject("mcp-surface-smoke-project-");
@@ -153,5 +155,5 @@ export default {
         await client.close();
       }
     });
-  }, 30_000);
+  }, 120_000);
 });

@@ -139,7 +139,7 @@ function biomeCheck(cwd: string) {
   return spawnSync(
     process.execPath,
     [join(repoRoot, "node_modules/@biomejs/biome/bin/biome"), "check", "."],
-    { cwd, encoding: "utf8", timeout: 30_000 },
+    { cwd, encoding: "utf8", timeout: 60_000 },
   );
 }
 
@@ -234,7 +234,7 @@ describe("biome checks from a .trailstep-nested worktree", () => {
     const match = output.match(/Checked (\d+) files?/);
     expect(match).not.toBeNull();
     expect(Number(match?.[1])).toBeGreaterThan(1000);
-    // Spawns Biome over the whole repo; measured ~28s under parallel load, so
+    // Spawns Biome over the whole repo; measured ~30-35s under parallel load, so
     // this explicit opt-in keeps the 10s shared default from flaking it.
-  }, 60_000);
+  }, 90_000);
 });

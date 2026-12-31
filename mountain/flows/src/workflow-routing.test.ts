@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { cp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -310,6 +310,46 @@ async function dryRunOrchestratorVerify(): Promise<{
   return { status: result.status, visited: startedStepIds(result) };
 }
 
+/** Drives the deterministic validation route to completion in a temp project. */
+async function dryRunValidation(): Promise<{
+  readonly status: string;
+  readonly visited: readonly string[];
+}> {
+  const cwd = tmpProject("trailstep-create-flows-validation-");
+  const command = 'node -e "process.exit(0)"';
+  await mkdir(path.join(cwd, ".mountain"), { recursive: true });
+  await writeFile(
+    path.join(cwd, ".mountain", "verification.json"),
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        commands: {
+          edit: command,
+          focusedTests: command,
+          fullGate: command,
+          realSurface: command,
+          generatedSync: command,
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  const result = await runWorkflow({
+    workflow: createFlows.validation,
+    input: { tier: "focused" },
+    runName: "routing-validation",
+    cwd,
+    trailstepConfig: stubTrailstepConfig,
+  });
+  if (result.status !== "success") {
+    throw new Error(`validation dry run ended ${result.status}: ${JSON.stringify(result.failure)}`);
+  }
+  expect(result.output).toMatchObject({ status: "completed" });
+  return { status: result.status, visited: startedStepIds(result) };
+}
+
 interface AgentRoleSite {
   readonly role: string;
   readonly where: string;
@@ -571,6 +611,12 @@ describe("declared workflow routing", () => {
     const result = await dryRunOrchestratorVerify();
     expect(result.status).toBe("success");
     expect(result.visited).toEqual(workflows.orchestrator.verify);
+  });
+
+  it("visits exactly the declared validation step ids in a dry run", async () => {
+    const result = await dryRunValidation();
+    expect(result.status).toBe("success");
+    expect(result.visited).toEqual(workflows.validation);
   });
 
   it("visits exactly the declared greenfield step ids in a stubbed dry run", async () => {

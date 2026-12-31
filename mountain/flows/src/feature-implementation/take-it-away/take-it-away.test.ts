@@ -6,15 +6,14 @@ import { promisify } from "node:util";
 import { done, type Event, step, type Workflow } from "@trailstep/authoring";
 import { initGitRepoInto, runWorkflow, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
-
-import { createFeatureDocStep } from "../feature-implementation/steps/bootstrap/create-feature-doc/step.js";
-import { runStoryIsolationPreflight } from "../feature-implementation/steps/story/story-isolation-preflight/step.js";
-import { storyRouterStep } from "../feature-implementation/steps/story/story-router/step.js";
 import {
   MAX_STORY_REVIEW_ATTEMPTS,
   MAX_STORY_VALIDATION_ATTEMPTS,
   STORY_DOCTOR_VALIDATION_FAILURE_THRESHOLD,
-} from "../shared/review-limits.js";
+} from "../../shared/review-limits.js";
+import { createFeatureDocStep } from "../steps/bootstrap/create-feature-doc/step.js";
+import { runStoryIsolationPreflight } from "../steps/story/story-isolation-preflight/step.js";
+import { storyRouterStep } from "../steps/story/story-router/step.js";
 import { takeItAway } from "./take-it-away.js";
 
 const execFileAsync = promisify(execFile);

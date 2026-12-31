@@ -179,6 +179,23 @@ describe("terminateChildProcessTree", () => {
     expect(child.signals).toEqual(["SIGTERM"]);
   });
 
+  it("still sweeps the group with SIGKILL after the child exits when the initial signal failed", async () => {
+    const child = new FakeChild({ exitsOnSignal: true });
+    const groupSignals: NodeJS.Signals[] = [];
+
+    await terminateChildProcessTree(child, {
+      platform: "linux",
+      gracefulTimeoutMs: 1_000,
+      signalGroup: (_pid, signal) => {
+        groupSignals.push(signal);
+        return false;
+      },
+    });
+
+    expect(groupSignals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(child.signals).toEqual(["SIGTERM"]);
+  });
+
   it("resolves on the win32 path even when the child never emits exit", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

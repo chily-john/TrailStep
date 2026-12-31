@@ -5,7 +5,12 @@ import net from "node:net";
 
 import type { ManagedCommandResult, startManagedProcess } from "@trailstep/authoring";
 import type { SurfaceReadiness } from "../surface-contract/surface-contract.js";
-import { isPathWithin, resolveAgainstCwd, substitutePlaceholders } from "./command-executor.js";
+import {
+  isPathWithin,
+  resolveAgainstCwd,
+  resolveContainedPathReal,
+  substitutePlaceholders,
+} from "./command-executor.js";
 import { VALIDATION_LIMITS } from "./limits.js";
 
 const sleep = (ms: number): Promise<void> =>
@@ -188,15 +193,16 @@ export async function waitForReadiness(options: {
   let filePath: string | undefined;
   if (kind === "file" && url !== undefined) {
     const resolved = resolveAgainstCwd(cwd, url);
-    if (
-      options.allowedRoots !== undefined &&
-      !options.allowedRoots.some((root) => isPathWithin(root, resolved))
-    ) {
-      return {
-        ready: false,
-        reason:
-          "file readiness path resolves outside the project and scratch artifacts directories",
-      };
+    if (options.allowedRoots !== undefined) {
+      const contained = await resolveContainedPathReal(cwd, url, options.allowedRoots);
+      const lexicallyInside = options.allowedRoots.some((root) => isPathWithin(root, resolved));
+      if (contained === undefined || !lexicallyInside) {
+        return {
+          ready: false,
+          reason:
+            "file readiness path resolves outside the project and scratch artifacts directories",
+        };
+      }
     }
     filePath = resolved;
   }

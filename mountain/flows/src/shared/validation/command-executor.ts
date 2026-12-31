@@ -1,4 +1,5 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 
 import type { ManagedCommandResult } from "@trailstep/authoring";
 import { runManagedCommand } from "@trailstep/authoring";
@@ -26,13 +27,65 @@ export function isPathWithin(root: string, candidate: string): boolean {
 }
 
 /** Resolves a path and returns it only when it stays inside one of `allowedRoots`. */
-export function resolveContainedPath(
+function resolveContainedPath(
   cwd: string,
   value: string,
   allowedRoots: readonly string[],
 ): string | undefined {
   const candidate = resolveAgainstCwd(cwd, value);
   return allowedRoots.some((root) => isPathWithin(root, candidate)) ? candidate : undefined;
+}
+
+/**
+ * Resolves the real path of an existing path or its nearest existing ancestor
+ * plus the remaining missing segments. Used so a symlink inside an allowed root
+ * cannot escape containment to a target outside it.
+ */
+async function realPathForContainment(value: string): Promise<string> {
+  let current = resolve(value);
+  const missing: string[] = [];
+  for (;;) {
+    try {
+      const real = await realpath(current);
+      return missing.length === 0 ? real : resolve(real, ...missing.reverse());
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        // ELOOP and other resolution failures fail closed with the unresolved path.
+        return current;
+      }
+      const parent = dirname(current);
+      if (parent === current) {
+        return current;
+      }
+      missing.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * Lexical containment plus realpath containment: returns the resolved candidate
+ * only when it and its nearest existing ancestor stay inside one of
+ * `allowedRoots`. A symlink inside a root that points outside fails closed.
+ */
+export async function resolveContainedPathReal(
+  cwd: string,
+  value: string,
+  allowedRoots: readonly string[],
+): Promise<string | undefined> {
+  const candidate = resolveContainedPath(cwd, value, allowedRoots);
+  if (candidate === undefined) {
+    return undefined;
+  }
+  const candidateReal = await realPathForContainment(candidate);
+  for (const root of allowedRoots) {
+    const rootReal = await realPathForContainment(root);
+    if (isPathWithin(rootReal, candidateReal)) {
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
 export type TimeoutOutcome<T> =

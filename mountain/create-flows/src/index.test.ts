@@ -23,6 +23,7 @@ describe("@trailstep/create-flows deprecated alias", () => {
       "projectReview",
       "retro",
       "takeItAway",
+      "validation",
     ]);
   });
 });

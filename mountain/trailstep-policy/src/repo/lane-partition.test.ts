@@ -666,8 +666,8 @@ describe("test lane partition guard", () => {
       "engine/mcp": ["test/run-workflow-tool.test.ts"],
       "mountain/flows": [
         "src/architecture-charter/architecture-charter.e2e.test.ts",
+        "src/feature-implementation/take-it-away/take-it-away.test.ts",
         "src/grill-it-away/grill-it-away.test.ts",
-        "src/take-it-away/take-it-away.test.ts",
       ],
     };
 

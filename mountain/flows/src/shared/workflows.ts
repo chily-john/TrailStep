@@ -37,7 +37,8 @@ export type CreateFlowsWorkflowId =
   | "orchestrator"
   | "projectReview"
   | "retro"
-  | "takeItAway";
+  | "takeItAway"
+  | "validation";
 
 /** The ordered step ids one terminal scenario visits. */
 export type WorkflowRoute = readonly string[];
@@ -243,6 +244,15 @@ const retroRoute = [
   "finalize-retro",
 ] as const satisfies WorkflowRoute;
 
+/** `validation` is one deterministic linear route with no agent step. */
+const validationRoute = [
+  "load-verification",
+  "load-surface-contract",
+  "plan-validation",
+  "run-validation",
+  "report-validation",
+] as const satisfies WorkflowRoute;
+
 export const workflows = {
   agentCell: agentCellRoutes,
   architectureCharter: architectureCharterRoutes,
@@ -251,4 +261,5 @@ export const workflows = {
   projectReview: projectReviewRoute,
   retro: retroRoute,
   takeItAway: takeItAwayRoutes,
+  validation: validationRoute,
 } as const satisfies Record<CreateFlowsWorkflowId, DeclaredWorkflowRouting>;

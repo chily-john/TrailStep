@@ -50,6 +50,7 @@ describe("public package positioning", () => {
       architectureCharter: "./dist/index.js#architectureCharter",
       projectReview: "./dist/index.js#projectReview",
       retro: "./dist/index.js#retro",
+      validation: "./dist/index.js#validation",
     });
     expect(readme).toMatch(/public/i);
     expect(readme).toMatch(/reusable/i);
@@ -60,6 +61,7 @@ describe("public package positioning", () => {
     expect(readme).toContain("@mountain/flows#grillItAway");
     expect(readme).toContain("@mountain/flows#projectReview");
     expect(readme).toContain("@mountain/flows#retro");
+    expect(readme).toContain("@mountain/flows#validation");
     expect(readme).not.toContain("@mountain/flows#delegate");
 
     const forbiddenPublicPhraseSources = [

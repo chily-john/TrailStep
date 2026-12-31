@@ -1,0 +1,8 @@
+---
+"@mountain/flows": minor
+"@trailstep/core": patch
+---
+
+Add the deterministic `validation` workflow (registered as `@mountain/flows#validation`) with input `{ targetCwd?, tier, artifactsDir?, timeoutMs? }` for `focused`, `gate`, `surface`, and `preflight` tiers. It loads `.mountain/verification.json` through the shared verification-contract loader (with the generic package.json script fallback and fail-closed malformed/empty handling), loads the optional `.mountain/validation.json` surface contract, persists the resolved contracts/plan/result so replay never re-reads `.mountain/`, runs verification commands through the shared command-checks runner and surface checks through the deterministic surface runner with runner-provenance checks, notifies artifacts, keeps scratch/artifacts inside the run tmp directory (contained `artifactsDir` override included), and returns typed `{ status, findings, checks, commands, artifacts }` output that blocks on failed, vacuous, skipped, timed-out, missing, or empty checks. The README documents the workflow input, tiers, `.mountain/validation.json` schema and limits, output, read-only/no-OS-isolation boundary, and real-surface/bot-simulation philosophy.
+
+Also closes the B3b-1 review advisories: surface the cleanup problems as blocking findings, record terminate/waitForExit cleanup failures instead of silently ignoring them, apply realpath containment so symlinked artifacts/readiness/metrics paths cannot escape allowed roots, and always attempt the POSIX process-group SIGKILL sweep whenever the pid is usable even if the initial group signal failed. Surface artifact notification now has a never-resolving regression proving bounded cleanup still removes owned temp dirs.

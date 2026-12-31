@@ -1,3 +1,4 @@
+export { clipOutput, resolveContainedPathReal } from "./command-executor.js";
 export type {
   ResolvedSurfaceValidationLimits,
   SurfaceValidationLimits,

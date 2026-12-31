@@ -23,7 +23,8 @@
       "grillItAway": "./dist/index.js#grillItAway",
       "architectureCharter": "./dist/index.js#architectureCharter",
       "projectReview": "./dist/index.js#projectReview",
-      "retro": "./dist/index.js#retro"
+      "retro": "./dist/index.js#retro",
+      "validation": "./dist/index.js#validation"
     }
   },
   "main": "./dist/index.js",
@@ -38,8 +39,8 @@
     "build": "tsup src/index.ts --format esm --dts --sourcemap --clean --loader .md=text",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "test": "vitest run",
-    "test:fast": "vitest run --exclude src/take-it-away/take-it-away.test.ts --exclude src/grill-it-away/grill-it-away.test.ts --exclude src/architecture-charter/architecture-charter.e2e.test.ts",
-    "test:e2e": "vitest run --testTimeout=60000 src/take-it-away/take-it-away.test.ts src/grill-it-away/grill-it-away.test.ts src/architecture-charter/architecture-charter.e2e.test.ts"
+    "test:fast": "vitest run --exclude src/feature-implementation/take-it-away/take-it-away.test.ts --exclude src/grill-it-away/grill-it-away.test.ts --exclude src/architecture-charter/architecture-charter.e2e.test.ts",
+    "test:e2e": "vitest run --testTimeout=60000 src/feature-implementation/take-it-away/take-it-away.test.ts src/grill-it-away/grill-it-away.test.ts src/architecture-charter/architecture-charter.e2e.test.ts"
   },
   "dependencies": {
     "@trailstep/authoring": "workspace:^"

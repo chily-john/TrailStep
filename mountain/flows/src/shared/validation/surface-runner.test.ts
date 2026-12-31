@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpProject } from "@trailstep/trailtest";
 
@@ -656,6 +656,74 @@ server.listen(port, "127.0.0.1");
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain("scan boom");
+    expect(await listDirsNamed(scratchDir, "tmp")).toEqual([]);
+  });
+
+  it("fails closed when artifacts.dir is a symlink escaping the allowed roots", async () => {
+    const projectRoot = await writeFixtureProject();
+    const outside = tmpProject("trailstep-surface-outside-");
+    await writeProjectFile(outside, "outside.html", "<html>outside</html>");
+    await symlink(outside, join(projectRoot, "escape-link"));
+    const scratchDir = tmpProject("trailstep-surface-symlink-");
+    const result = await runSurfacePlan({
+      projectRoot,
+      scratchDir,
+      contract: {
+        schemaVersion: 1,
+        surfaces: {
+          cli: {
+            kind: "cli",
+            cwd: ".",
+            drive: [{ id: "noop", command: [node, "-e", "process.exit(0)"] }],
+            artifacts: {
+              dir: "escape-link",
+              expect: [{ kind: "dom", glob: "*.html", required: true }],
+            },
+          },
+        },
+      },
+    });
+    expect(
+      result.findings.some((item) => item.summary.includes("artifacts.dir resolves outside")),
+    ).toBe(true);
+    expect(result.commands).toEqual([]);
+    expect(result.artifacts).toEqual([]);
+    expect(await listDirsNamed(scratchDir, "tmp")).toEqual([]);
+  });
+
+  it("removes owned temp dirs when artifact notification never resolves", async () => {
+    const projectRoot = await writeFixtureProject();
+    const scratchDir = tmpProject("trailstep-surface-notify-hang-");
+    const error: unknown = await runSurfacePlan({
+      projectRoot,
+      scratchDir,
+      contract: {
+        schemaVersion: 1,
+        surfaces: {
+          cli: {
+            kind: "cli",
+            cwd: ".",
+            drive: [
+              {
+                id: "artifact",
+                command: [
+                  node,
+                  "-e",
+                  "require('node:fs').writeFileSync(process.env.ARTIFACTS_DIR + '/page.html', 'ok')",
+                ],
+              },
+            ],
+            artifacts: {
+              expect: [{ kind: "dom", glob: "*.html", required: true }],
+            },
+          },
+        },
+      },
+      notifyArtifact: () => new Promise<void>(() => {}),
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("artifact notification timed out");
     expect(await listDirsNamed(scratchDir, "tmp")).toEqual([]);
   });
 

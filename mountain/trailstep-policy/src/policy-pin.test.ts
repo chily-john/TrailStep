@@ -919,7 +919,12 @@ const _PINNED_CREATE_FLOWS_RANKS = [
       },
       {
         name: "take-it-away",
-        root: "mountain/flows/src/take-it-away",
+        root: "mountain/flows/src/feature-implementation/take-it-away",
+        targetGroup: "systems",
+      },
+      {
+        name: "validation",
+        root: "mountain/flows/src/validation",
         targetGroup: "systems",
       },
     ],
@@ -1980,7 +1985,12 @@ const PINNED_TREES = [
           },
           {
             name: "take-it-away",
-            root: "mountain/flows/src/take-it-away",
+            root: "mountain/flows/src/feature-implementation/take-it-away",
+            targetGroup: "systems",
+          },
+          {
+            name: "validation",
+            root: "mountain/flows/src/validation",
             targetGroup: "systems",
           },
         ],

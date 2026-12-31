@@ -1046,7 +1046,12 @@
             },
             {
               "name": "take-it-away",
-              "root": "mountain/flows/src/take-it-away",
+              "root": "mountain/flows/src/feature-implementation/take-it-away",
+              "targetGroup": "systems"
+            },
+            {
+              "name": "validation",
+              "root": "mountain/flows/src/validation",
               "targetGroup": "systems"
             }
           ]

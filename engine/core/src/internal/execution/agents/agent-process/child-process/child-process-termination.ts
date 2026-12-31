@@ -193,12 +193,11 @@ export async function terminateChildProcessTree(
 
   // Even when the direct child has exited, the process group may still hold
   // descendants that ignored SIGTERM (for example a stdio-inheriting worker).
-  // Sweep the group with SIGKILL so termination never leaves them behind.
-  if (signalled) {
-    try {
-      signalGroup("SIGKILL");
-    } catch {
-      // Group already gone.
-    }
+  // Sweep the group with SIGKILL whenever the pid is usable, even if the
+  // initial group signal failed, so a wrapper's descendants are still cleared.
+  try {
+    signalGroup("SIGKILL");
+  } catch {
+    // Group already gone.
   }
 }

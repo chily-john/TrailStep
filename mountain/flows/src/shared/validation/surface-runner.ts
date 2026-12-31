@@ -8,7 +8,7 @@ import {
   clipOutput,
   executeSurfaceCommand,
   isPathWithin,
-  resolveContainedPath,
+  resolveContainedPathReal,
   substituteArgv,
   substitutePlaceholders,
   withCleanupTimeout,
@@ -43,6 +43,10 @@ const CLEANUP_TIMEOUT_MS = 7_000;
 
 function clipText(value: string, limit: number): string {
   return value.length <= limit ? value : value.slice(0, limit);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function finding(summary: string, requiredFix?: string): SurfaceFinding {
@@ -137,7 +141,7 @@ async function runSurface(options: {
       stopSurface = true;
     }
     if (surface.artifacts?.dir !== undefined) {
-      const resolvedDir = resolveContainedPath(
+      const resolvedDir = await resolveContainedPathReal(
         cwd,
         substitutePlaceholders(surface.artifacts.dir, vars),
         allowedRoots,
@@ -305,7 +309,7 @@ async function runSurface(options: {
           const metricsPath =
             rawMetricsPath === undefined
               ? undefined
-              : resolveContainedPath(cwd, rawMetricsPath, allowedRoots);
+              : await resolveContainedPathReal(cwd, rawMetricsPath, allowedRoots);
           if (rawMetricsPath !== undefined && metricsPath === undefined) {
             findings.push(
               finding(
@@ -423,31 +427,42 @@ async function runSurface(options: {
           CLEANUP_TIMEOUT_MS,
         );
         if (terminated.status === "rejected") {
-          hasCleanupFailure = true;
-          cleanupFailure = terminated.reason;
+          findings.push(
+            finding(
+              `Surface "${surfaceId}" termination failed: ${errorMessage(terminated.reason)}.`,
+            ),
+          );
         } else if (terminated.status === "timedOut") {
-          hasCleanupFailure = true;
-          cleanupFailure = new Error(`Surface "${surfaceId}" termination timed out.`);
+          findings.push(
+            finding(`Surface "${surfaceId}" termination timed out after ${CLEANUP_TIMEOUT_MS}ms.`),
+          );
+        }
+        let result: ManagedCommandResult | undefined;
+        const exited = await withCleanupTimeout(handle.waitForExit(), CLEANUP_TIMEOUT_MS);
+        if (exited.status === "fulfilled") {
+          result = exited.value;
+        } else if (exited.status === "rejected") {
+          findings.push(
+            finding(`Surface "${surfaceId}" waitForExit failed: ${errorMessage(exited.reason)}.`),
+          );
         } else {
-          let result: ManagedCommandResult | undefined;
-          const exited = await withCleanupTimeout(handle.waitForExit(), CLEANUP_TIMEOUT_MS);
-          if (exited.status === "fulfilled") {
-            result = exited.value;
-          }
-          if (launchRecord !== undefined) {
-            launchRecord.passed = launchPassed;
-            launchRecord.exitCode = result?.exitCode ?? null;
-            launchRecord.signal = result?.signal ?? null;
-            launchRecord.timedOut = result?.timedOut ?? false;
-            launchRecord.aborted = result?.aborted ?? false;
-            const excerpt = clipOutput(result?.output ?? "", limits.outputExcerptLimit);
-            if (excerpt.length > 0) {
-              launchRecord.outputExcerpt = excerpt;
-            }
+          findings.push(
+            finding(`Surface "${surfaceId}" waitForExit timed out after ${CLEANUP_TIMEOUT_MS}ms.`),
+          );
+        }
+        if (launchRecord !== undefined) {
+          launchRecord.passed = launchPassed;
+          launchRecord.exitCode = result?.exitCode ?? null;
+          launchRecord.signal = result?.signal ?? null;
+          launchRecord.timedOut = result?.timedOut ?? false;
+          launchRecord.aborted = result?.aborted ?? false;
+          const excerpt = clipOutput(result?.output ?? "", limits.outputExcerptLimit);
+          if (excerpt.length > 0) {
+            launchRecord.outputExcerpt = excerpt;
           }
         }
       }
-      if (!hasCleanupFailure && artifactScanDir !== undefined) {
+      if (artifactScanDir !== undefined) {
         const scannedOutcome = await withCleanupTimeout(
           scanSurfaceArtifacts({
             surfaceId,

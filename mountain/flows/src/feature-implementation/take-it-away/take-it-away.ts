@@ -1,10 +1,10 @@
 import { defineWorkflow } from "@trailstep/authoring";
-import { initializeTakeItAwayStep } from "../feature-implementation/steps/bootstrap/initialize-take-it-away/initialize-take-it-away.js";
 import {
   featureImplementationAgents,
   takeItAwayInput,
   takeItAwayOutput,
-} from "../shared/shared.js";
+} from "../../shared/shared.js";
+import { initializeTakeItAwayStep } from "../steps/bootstrap/initialize-take-it-away/initialize-take-it-away.js";
 
 export const takeItAway = defineWorkflow({
   id: "take-it-away",

@@ -20,3 +20,8 @@ export function ambientCwd(): string {
 export function ambientEnv(): Record<string, string | undefined> {
   return process?.env ?? {};
 }
+
+/** Whether the ambient stdout is an interactive terminal. */
+export function ambientStdoutIsTty(): boolean {
+  return process?.stdout?.isTTY === true;
+}

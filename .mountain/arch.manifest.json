@@ -1225,7 +1225,7 @@
           "ownerPath": "engine/mcp/src/server.ts",
           "symbols": ["McpToolDefinition", "tools"],
           "status": "aligned",
-          "note": "Every listed tool is one of the fixed six static tools: a name, description and JSON input/output schema.",
+          "note": "Every listed tool is one of the fixed seven static tools (including `trst_list_runs`, a thin wrapper over `trailstep ps --json`): a name, description and JSON input/output schema.",
           "distinctFrom": []
         }
       ],

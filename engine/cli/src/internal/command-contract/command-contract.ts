@@ -157,6 +157,8 @@ export class CliUsageError extends Error {
 export interface TrailStepCliIo {
   writeLine: (line: string) => void;
   writeError: (line: string) => void;
+  /** Whether stdout is an interactive terminal (controls redraw escapes). */
+  isTTY?: boolean;
 }
 
 export interface TrailStepCliPrompts {

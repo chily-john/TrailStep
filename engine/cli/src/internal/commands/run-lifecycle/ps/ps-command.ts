@@ -1,13 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
-  isPlainObject,
-  listRunSummaries,
-  type RunSummary,
-  type RunSummaryStatus,
-} from "@trailstep/core";
-
-import {
   type CliCommand,
   type CliCommandContext,
   CliUsageError,
@@ -16,66 +9,9 @@ import {
   parseCommandFlags,
 } from "../../../command-contract/command-contract.js";
 import { type ProjectWorkspace, projectWorkspace } from "../../../project/scope/scope.js";
+import { buildFleetSnapshot, formatFleetHuman } from "./ps-fleet.js";
 
 const defaultIntervalMs = 1_000;
-
-type FleetRunState = RunSummaryStatus | "waiting";
-
-interface FleetWait {
-  readonly branchId: string;
-  readonly waitId: string;
-  readonly stepId?: string;
-  readonly kind?: "input" | "check";
-  readonly message?: string;
-  readonly retryAfterSeconds?: number;
-  readonly requestFile?: string;
-  readonly answerFile?: string;
-}
-
-interface FleetBranch {
-  readonly branchId: string;
-  readonly parentBranchId?: string;
-  readonly requestedBranchId?: string;
-  readonly workflowId?: string;
-  readonly status?: string;
-  readonly stepId?: string;
-  readonly message?: string;
-  readonly waitId?: string;
-}
-
-interface FleetFailure {
-  readonly code: string;
-  readonly message: string;
-  readonly details?: unknown;
-  readonly retryable?: boolean;
-}
-
-interface FleetRun {
-  readonly runId: string;
-  readonly runDir: string;
-  readonly workflowId?: string;
-  readonly state: FleetRunState;
-  readonly attention: boolean;
-  readonly lastTimestamp?: string;
-  readonly ownerPid?: number;
-  readonly branchCount: number;
-  readonly branches: readonly FleetBranch[];
-  readonly waits: readonly FleetWait[];
-  readonly failure?: FleetFailure;
-  readonly warnings?: readonly string[];
-}
-
-interface FleetSnapshot {
-  readonly generatedAt: string;
-  readonly counts: {
-    readonly total: number;
-    readonly active: number;
-    readonly waiting: number;
-    readonly attention: number;
-    readonly terminal: number;
-  };
-  readonly runs: readonly FleetRun[];
-}
 
 export interface PsCommandArgs {
   readonly json: boolean;
@@ -149,15 +85,22 @@ async function runWatchView(
   workspace: ProjectWorkspace,
 ): Promise<number> {
   const signal = context.signal;
+  const clearScreen = context.io.isTTY === true;
   let firstFrame = true;
   for (;;) {
+    if (isSignalAborted(signal)) {
+      return 0;
+    }
     const snapshot = await buildFleetSnapshot({
       workspace,
       context,
       includeTerminal: args.all,
     });
+    if (isSignalAborted(signal)) {
+      return 0;
+    }
     const frame = formatFleetHuman(snapshot);
-    context.io.writeLine(firstFrame ? frame : `\u001b[2J\u001b[H${frame}`);
+    context.io.writeLine(firstFrame || !clearScreen ? frame : `\u001b[2J\u001b[H${frame}`);
     firstFrame = false;
     if (isSignalAborted(signal)) {
       return 0;
@@ -174,284 +117,6 @@ async function runWatchView(
       return 0;
     }
   }
-}
-
-async function buildFleetSnapshot(options: {
-  readonly workspace: ProjectWorkspace;
-  readonly context: CliCommandContext;
-  readonly includeTerminal: boolean;
-}): Promise<FleetSnapshot> {
-  const summaries = await listRunSummaries({
-    cwd: options.workspace.projectRoot,
-    runsRoot: options.workspace.runsRoot,
-  });
-  const generatedAt = (options.context.runNameClock?.() ?? new Date()).toISOString();
-  const runs = summaries
-    .map(toFleetRun)
-    .filter((run) => options.includeTerminal || !isTerminalState(run.state))
-    .sort(compareFleetRuns);
-  const counts = {
-    total: runs.length,
-    active: runs.filter((run) => run.state === "active").length,
-    waiting: runs.filter((run) => run.state === "waiting").length,
-    attention: runs.filter((run) => run.attention).length,
-    terminal: runs.filter((run) => isTerminalState(run.state)).length,
-  };
-  return { generatedAt, counts, runs };
-}
-
-function toFleetRun(summary: RunSummary): FleetRun {
-  const state = projectFleetState(summary);
-  const branches = (summary.track?.branches ?? []).map(toFleetBranch);
-  const waits = (summary.track?.branches ?? []).flatMap(toFleetWaits);
-  const failure = readFleetFailure(summary);
-  const warnings = [summary.warning, summary.trackWarning].filter(
-    (value): value is string => value !== undefined,
-  );
-  return {
-    runId: summary.runId,
-    runDir: summary.runDir,
-    ...(summary.workflowId === undefined ? {} : { workflowId: summary.workflowId }),
-    state,
-    attention: needsAttention(state),
-    ...(summary.lastTimestamp === undefined ? {} : { lastTimestamp: summary.lastTimestamp }),
-    ...(summary.track?.ownerPid === undefined ? {} : { ownerPid: summary.track.ownerPid }),
-    branchCount: branches.length,
-    branches,
-    waits,
-    ...(failure === undefined ? {} : { failure }),
-    ...(warnings.length === 0 ? {} : { warnings }),
-  };
-}
-
-function projectFleetState(summary: RunSummary): FleetRunState {
-  if (summary.status !== "active") {
-    return summary.status;
-  }
-  if (
-    summary.track?.status === "waiting" ||
-    summary.track?.branches.some((branch) => branch.status === "waiting") === true
-  ) {
-    return "waiting";
-  }
-  return "active";
-}
-
-function toFleetBranch(branch: NonNullable<RunSummary["track"]>["branches"][number]): FleetBranch {
-  return {
-    branchId: branch.branchId,
-    ...(branch.parentBranchId === undefined ? {} : { parentBranchId: branch.parentBranchId }),
-    ...(branch.requestedBranchId === undefined
-      ? {}
-      : { requestedBranchId: branch.requestedBranchId }),
-    ...(branch.workflowId === undefined ? {} : { workflowId: branch.workflowId }),
-    ...(branch.status === undefined ? {} : { status: branch.status }),
-    ...(branch.latestStepId === undefined ? {} : { stepId: branch.latestStepId }),
-    ...(branch.latestMessage === undefined ? {} : { message: branch.latestMessage }),
-    ...(branch.wait === undefined ? {} : { waitId: branch.wait.waitId }),
-  };
-}
-
-function toFleetWaits(branch: NonNullable<RunSummary["track"]>["branches"][number]): FleetWait[] {
-  const wait = branch.wait;
-  if (wait === undefined) {
-    return [];
-  }
-  return [
-    {
-      branchId: branch.branchId,
-      waitId: wait.waitId,
-      ...(wait.stepId === undefined ? {} : { stepId: wait.stepId }),
-      ...(wait.kind === undefined ? {} : { kind: wait.kind }),
-      ...(wait.message === undefined ? {} : { message: wait.message }),
-      ...(wait.retryAfterSeconds === undefined
-        ? {}
-        : { retryAfterSeconds: wait.retryAfterSeconds }),
-      ...(wait.artifactPaths?.requestFile === undefined
-        ? {}
-        : { requestFile: wait.artifactPaths.requestFile }),
-      ...(wait.artifactPaths?.answerFile === undefined
-        ? {}
-        : { answerFile: wait.artifactPaths.answerFile }),
-    },
-  ];
-}
-
-function readFleetFailure(summary: RunSummary): FleetFailure | undefined {
-  if (summary.track?.failure !== undefined) {
-    return summary.track.failure;
-  }
-  const failure = summary.latestFailure?.event.payload.failure;
-  if (!isPlainObject(failure) || typeof failure.message !== "string") {
-    return undefined;
-  }
-  return {
-    code: typeof failure.code === "string" ? failure.code : "workflow_failed",
-    message: failure.message,
-  };
-}
-
-function isTerminalState(state: FleetRunState): boolean {
-  return (
-    state === "completed" ||
-    state === "blocked" ||
-    state === "failed" ||
-    state === "cancelled" ||
-    state === "archived"
-  );
-}
-
-function needsAttention(state: FleetRunState): boolean {
-  return state === "waiting" || state === "stale" || state === "unknown";
-}
-
-function compareFleetRuns(left: FleetRun, right: FleetRun): number {
-  return (
-    stateRank(left.state) - stateRank(right.state) ||
-    (right.lastTimestamp ?? "").localeCompare(left.lastTimestamp ?? "") ||
-    left.runId.localeCompare(right.runId)
-  );
-}
-
-function stateRank(state: FleetRunState): number {
-  switch (state) {
-    case "waiting":
-      return 0;
-    case "stale":
-      return 1;
-    case "unknown":
-      return 2;
-    case "active":
-      return 3;
-    case "failed":
-      return 4;
-    case "blocked":
-      return 5;
-    case "cancelled":
-      return 6;
-    case "completed":
-      return 7;
-    case "archived":
-      return 8;
-  }
-}
-
-function formatFleetHuman(snapshot: FleetSnapshot): string {
-  const counts = snapshot.counts;
-  const lines = [
-    `TrailStep fleet — ${counts.total} shown (${counts.active} active, ${counts.waiting} waiting, ${counts.attention} attention, ${counts.terminal} terminal) — ${snapshot.generatedAt}`,
-  ];
-  if (snapshot.runs.length === 0) {
-    lines.push("No runs to show.");
-    return lines.join("\n");
-  }
-
-  const rows = snapshot.runs.map((run) => ({
-    state: run.state,
-    runId: truncate(run.runId, 48),
-    workflow: truncate(run.workflowId ?? "-", 24),
-    stage: truncate(formatStage(run), 34),
-    wait: truncate(formatWait(run), 42),
-    last: formatAge(run.lastTimestamp, snapshot.generatedAt),
-  }));
-  const columns = ["state", "runId", "workflow", "stage", "wait", "last"] as const;
-  const headers = {
-    state: "STATE",
-    runId: "RUN",
-    workflow: "WORKFLOW",
-    stage: "BRANCH/STEP",
-    wait: "WAIT",
-    last: "LAST",
-  } as const;
-  const widths = Object.fromEntries(
-    columns.map((column) => [
-      column,
-      Math.max(headers[column].length, ...rows.map((row) => row[column].length)),
-    ]),
-  ) as Record<(typeof columns)[number], number>;
-  const formatRow = (
-    row: Record<(typeof columns)[number], string>,
-    labels: Record<(typeof columns)[number], string> = row,
-  ): string =>
-    columns
-      .map((column) => labels[column].padEnd(widths[column]))
-      .join("  ")
-      .trimEnd();
-  lines.push(formatRow(headers, headers));
-  for (const row of rows) {
-    lines.push(formatRow(row));
-  }
-  for (const run of snapshot.runs) {
-    if (isTerminalState(run.state) || run.branches.length === 0) {
-      continue;
-    }
-    lines.push(`  ${run.runId} branches: ${formatBranches(run.branches)}`);
-  }
-  return lines.join("\n");
-}
-
-function formatStage(run: FleetRun): string {
-  const branch =
-    run.branches.find((candidate) => candidate.status === "waiting") ??
-    run.branches.find((candidate) => candidate.status === "running") ??
-    run.branches.at(-1);
-  if (branch === undefined) {
-    return "-";
-  }
-  return branch.stepId === undefined
-    ? `${branch.branchId} (${branch.status ?? "unknown"})`
-    : `${branch.branchId} @ ${branch.stepId}`;
-}
-
-function formatWait(run: FleetRun): string {
-  if (run.waits.length === 0) {
-    return "-";
-  }
-  return run.waits
-    .map((wait) => {
-      const details = wait.message === undefined ? "" : ` "${truncate(wait.message, 30)}"`;
-      return `${wait.branchId}:${wait.waitId}${details}`;
-    })
-    .join("; ");
-}
-
-function formatBranches(branches: readonly FleetBranch[]): string {
-  return branches
-    .map((branch) => {
-      const state = branch.status === undefined ? "unknown" : branch.status;
-      return branch.stepId === undefined
-        ? `${branch.branchId}=${state}`
-        : `${branch.branchId}=${state}@${branch.stepId}`;
-    })
-    .join(", ");
-}
-
-function formatAge(timestamp: string | undefined, nowIso: string): string {
-  if (timestamp === undefined) {
-    return "-";
-  }
-  const then = Date.parse(timestamp);
-  const now = Date.parse(nowIso);
-  if (!Number.isFinite(then) || !Number.isFinite(now)) {
-    return timestamp;
-  }
-  const seconds = Math.max(0, Math.floor((now - then) / 1_000));
-  if (seconds < 60) {
-    return `${seconds}s ago`;
-  }
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) {
-    return `${minutes}m ago`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return `${hours}h ago`;
-  }
-  return `${Math.floor(hours / 24)}d ago`;
-}
-
-function truncate(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 3)}...`;
 }
 
 function isSignalAborted(signal: AbortSignal | undefined): boolean {

@@ -87,27 +87,17 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
     readonly rejectedFlags?: Readonly<Record<string, string>>;
   };
   let unknownFlagTakesValue = false;
-  if (
-    token === "output" ||
-    token === "watch" ||
-    token === "runs" ||
-    token === "answer" ||
-    token === "continue"
-  ) {
-    spec = COMMAND_FLAG_SPECS[token];
-  } else if (token === "workflows") {
-    spec = COMMAND_FLAG_SPECS.workflows;
-  } else if (token === "run") {
-    spec = COMMAND_FLAG_SPECS.run;
-    unknownFlagTakesValue = true;
+  const catalogEntry = COMMAND_CATALOG.find(
+    (entry) =>
+      entry.literal === token &&
+      (entry.dispatch === "literal" || (entry.dispatch === "single-token" && argv.length === 1)),
+  );
+  if (catalogEntry !== undefined) {
+    // Every registered command parses machine mode from its own catalog flags;
+    // answer/continue expose --machine-json because their --json is a value.
+    spec = COMMAND_FLAG_SPECS[catalogEntry.literal];
   } else {
     // The fallback dispatcher serves the bare `trailstep <workflow-ref>` run form.
-    const literal = COMMAND_CATALOG.find(
-      (entry) => entry.literal === token && entry.dispatch === "literal",
-    );
-    if (literal !== undefined) {
-      return false;
-    }
     spec = COMMAND_FLAG_SPECS.run;
     unknownFlagTakesValue = true;
   }

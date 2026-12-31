@@ -9,7 +9,7 @@
 
 ## Decision
 
-Core has no extension registry. CLI commands register in the CLI command registry and the MCP server exposes six static `trst_*` tools in its server table as thin wrappers over the CLI machine contract; there are no per-workflow generated tools or JSON artifacts. Workflow packages advertise workflows in their package manifest and register selections in scope config; workflows are discoverable via CLI/MCP discovery; content workflows use the package-local workflow.ts convention. Core's own surface is one package entry with internal capability folders and front doors; adding content or a surface edits the owning package, never core.
+Core has no extension registry. CLI commands register in the CLI command registry and the MCP server exposes seven static `trst_*` tools in its server table as thin wrappers over the CLI machine contract (including `trst_list_runs`, a thin wrapper over `trailstep ps --json`); there are no per-workflow generated tools or JSON artifacts. Workflow packages advertise workflows in their package manifest and register selections in scope config; workflows are discoverable via CLI/MCP discovery; content workflows use the package-local workflow.ts convention. Core's own surface is one package entry with internal capability folders and front doors; adding content or a surface edits the owning package, never core.
 
 ## Rationale
 
@@ -27,12 +27,12 @@ The current surface is a source registry, not a third-party plugin API; dynamic 
 
 ### Generate or hand-maintain per-workflow MCP tools in the server.
 
-The delivered contract keeps one CLI-owned machine contract behind six static MCP tools: workflows are discoverable dynamically via CLI/MCP discovery, and startup only prunes legacy TrailStep-owned tool JSON instead of generating per-workflow tools.
+The delivered contract keeps one CLI-owned machine contract behind seven static MCP tools: workflows are discoverable dynamically via CLI/MCP discovery, and startup only prunes legacy TrailStep-owned tool JSON instead of generating per-workflow tools.
 
 ## Implementation consequences
 
 - Adding a CLI command or static MCP tool edits its owning package and registry entry; core stays untouched.
-- Adding a workflow edits the package manifest/config; it needs no MCP surface edit because the six static tools discover workflows dynamically (startup only prunes legacy TrailStep-owned tool JSON).
+- Adding a workflow edits the package manifest/config; it needs no MCP surface edit because the seven static tools discover workflows dynamically (startup only prunes legacy TrailStep-owned tool JSON).
 - Content packages keep workflow.ts as their front door and share only concepts used by a second workflow.
 
 ## Migration consequences
@@ -43,7 +43,7 @@ The delivered contract keeps one CLI-owned machine contract behind six static MC
 ## Evidence
 
 - engine/cli/src/internal/command-contract/command-catalog.ts — explicit command registry and flags
-- engine/mcp/src/server.ts and engine/mcp/src/tools/tool_definitions.ts — six static tools table over the CLI machine contract
+- engine/mcp/src/server.ts and engine/mcp/src/tools/tool_definitions.ts — seven static tools table over the CLI machine contract (including `trst_list_runs`, a thin wrapper over `trailstep ps --json`)
 - engine/mcp/src/server.ts — thin spawn-and-forward wrapper, no per-workflow dispatch
 - mountain/flows/package.json and mountain/flows/src/index.ts — content workflow manifest and exports
 - mountain/sub-agents/package.json and mountain/sub-agents/src/index.ts — second content package

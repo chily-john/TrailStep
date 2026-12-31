@@ -59,13 +59,46 @@ export function runIfMain(): void {
       nodeProcess.exit(1);
     });
 
-    void main()
+    const abortController = new AbortController();
+    let pendingSignal: NodeJS.Signals | undefined;
+    let fallbackExit: ReturnType<typeof setTimeout> | undefined;
+    const forceExitCode = (signal: NodeJS.Signals): number => (signal === "SIGINT" ? 130 : 143);
+    const handleSignal = (signal: NodeJS.Signals): void => {
+      if (pendingSignal !== undefined) {
+        cleanup();
+        nodeProcess.exit(forceExitCode(signal));
+      }
+      pendingSignal = signal;
+      abortController.abort();
+      // Give abort-aware commands (watch/ps --watch) time to emit a clean snapshot
+      // and return normally; if a command ignores the signal, exit with the signal code.
+      fallbackExit = setTimeout(() => {
+        nodeProcess.exit(forceExitCode(signal));
+      }, 5_000);
+      fallbackExit.unref?.();
+    };
+    const onSigint = (): void => handleSignal("SIGINT");
+    const onSigterm = (): void => handleSignal("SIGTERM");
+    const cleanup = (): void => {
+      nodeProcess.off("SIGINT", onSigint);
+      nodeProcess.off("SIGTERM", onSigterm);
+      if (fallbackExit !== undefined) {
+        clearTimeout(fallbackExit);
+        fallbackExit = undefined;
+      }
+    };
+    nodeProcess.on("SIGINT", onSigint);
+    nodeProcess.on("SIGTERM", onSigterm);
+
+    void main({ signal: abortController.signal })
       .then((exitCode) => {
+        cleanup();
         if (process) {
           process.exitCode = exitCode;
         }
       })
       .catch((error: unknown) => {
+        cleanup();
         // `main()` handles expected operational errors itself; anything reaching here is a bug.
         nodeProcess.stderr.write(`trailstep: fatal error: ${formatFatalError(error)}\n`);
         nodeProcess.exitCode = 1;

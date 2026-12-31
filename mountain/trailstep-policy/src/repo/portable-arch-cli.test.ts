@@ -238,6 +238,9 @@ describe("portable architecture CLI entry", () => {
     // Feedback-loops coherence Slice 2 adds the shared deterministic verify
     // executor and its test and switches the shared command runner to the
     // managed process primitive: 1362 -> 1364 files and 4227 -> 4233 edges.
+    // Feedback-loops coherence Slice 3 changes only repo-local scripts/
+    // (smoke-surface/sandbox real-surface fixtures and managed cleanup), outside
+    // the analyzed tree: files/edges stay 1364 / 4233.
     expect(written.files.total).toBe(1364);
     expect(written.edges.total).toBe(4233);
     expect(written.strictViolations).toBe(0);

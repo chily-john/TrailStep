@@ -44,6 +44,7 @@ function packageDir(packageName: string): string {
 
 const cliEntry = join(root, packageDir("@trailstep/cli"), "dist", "index.js");
 const coreDist = join(root, packageDir("@trailstep/core"), "dist", "index.js");
+const flowsDist = join(root, packageDir("@mountain/flows"), "dist", "index.js");
 const mcpServerDist = join(root, packageDir("@trailstep/mcp"), "dist", "server.js");
 
 const FIXTURE_PACKAGE = "@sandbox/trailstep-review-fixture";
@@ -132,6 +133,53 @@ function tail(text: string): string {
   return trimmed.length > OUTPUT_TAIL_CHARS ? trimmed.slice(-OUTPUT_TAIL_CHARS) : trimmed;
 }
 
+interface KillableChild {
+  readonly pid?: number;
+  kill(signal?: NodeJS.Signals | number): boolean;
+}
+
+function safeKill(child: KillableChild, signal: NodeJS.Signals | number = "SIGKILL"): void {
+  try {
+    child.kill(signal);
+  } catch {
+    // The process may already have exited.
+  }
+}
+
+// Cleanup for the CLI abort/timeout paths. POSIX children are spawned as their
+// own process group so a negative-pid kill reaches descendants; Windows has no
+// process groups here, so taskkill /T is tried first and direct kill is the
+// fallback. Normal exits never invoke this.
+function terminateCliProcessTree(child: KillableChild): void {
+  const pid = child.pid;
+  if (process.platform === "win32") {
+    if (pid === undefined) {
+      safeKill(child);
+      return;
+    }
+    try {
+      const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      killer.on("error", () => safeKill(child));
+      killer.unref?.();
+    } catch {
+      safeKill(child);
+    }
+    return;
+  }
+  if (pid !== undefined) {
+    try {
+      process.kill(-pid, "SIGKILL");
+      return;
+    } catch {
+      // Fall back to the direct child if the process group is already gone.
+    }
+  }
+  safeKill(child);
+}
+
 function sandboxEnv(home: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -155,6 +203,7 @@ async function runCli(stage: string, args: string[], options: RunCliOptions): Pr
   const child = spawn(process.execPath, [cliEntry, ...args], {
     cwd,
     env,
+    detached: process.platform !== "win32",
     stdio: ["pipe", "pipe", "pipe"],
   });
 
@@ -188,7 +237,7 @@ async function runCli(stage: string, args: string[], options: RunCliOptions): Pr
   const deadline = Date.now() + timeoutMs;
   const combined = (): string => `${stdout}\n${stderr}`;
   const abort: (message: string) => never = (message) => {
-    child.kill();
+    terminateCliProcessTree(child);
     throw new StageError(stage, `${message}\n--- output tail ---\n${tail(combined())}`);
   };
 
@@ -228,7 +277,7 @@ async function runCli(stage: string, args: string[], options: RunCliOptions): Pr
     }
     return { code: result.code, stdout, stderr };
   } catch (error) {
-    child.kill();
+    terminateCliProcessTree(child);
     if (error instanceof StageError) {
       throw error;
     }
@@ -268,7 +317,7 @@ function preflight(): void {
     "server",
     "runs.ts",
   );
-  const missing = [cliEntry, coreDist, mcpServerDist, dashboardRunsSource].filter(
+  const missing = [cliEntry, coreDist, flowsDist, mcpServerDist, dashboardRunsSource].filter(
     (path) => !existsSync(path),
   );
   if (missing.length > 0) {
@@ -363,6 +412,7 @@ async function fixtureStage(sandbox: string): Promise<void> {
   await writeFile(join(packageDir, "package.json"), `${JSON.stringify(fixturePackage, null, 2)}\n`);
 
   const coreUrl = pathToFileURL(coreDist).href;
+  const flowsUrl = pathToFileURL(flowsDist).href;
   const reviewSource = `import { authoring } from "${coreUrl}";
 
 const { done, jsonSchema, step } = authoring;
@@ -412,6 +462,16 @@ export default workflow;
   await writeFile(
     join(workflowsDir, "agent.mjs"),
     `${flowImport}export default { id: "agent", input: ${objectSchema}, output: jsonSchema({ type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false }), agents: { worker: { size: "small" } }, start: (input) => step({ id: "ask" }).prompt(() => "Return a stub answer.", { agent: "worker", output: { answer: "string" } }).do((output) => done(output))(input) };\n`,
+    "utf8",
+  );
+  await writeFile(
+    join(workflowsDir, "validation.mjs"),
+    `import { validation } from ${JSON.stringify(flowsUrl)};\nexport default validation;\n`,
+    "utf8",
+  );
+  await writeFile(
+    join(workflowsDir, "implementation-loop.mjs"),
+    `import { implementationLoop } from ${JSON.stringify(flowsUrl)};\nexport default implementationLoop;\n`,
     "utf8",
   );
 }
@@ -631,6 +691,272 @@ async function agentStage(sandbox: string, env: NodeJS.ProcessEnv): Promise<void
   }
 }
 
+async function validationFocusedStage(sandbox: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const stageName = "validation-focused";
+  const runName = "validation-focused-run";
+  const mountainDir = join(sandbox, ".mountain");
+  const markerScript = join(sandbox, "validation-focused-marker.mjs");
+  const markerFile = join(sandbox, "validation-focused-marker.txt");
+  try {
+    await mkdir(mountainDir, { recursive: true });
+    const pass = 'node -e "process.exit(0)"';
+    await writeFile(
+      join(mountainDir, "verification.json"),
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          commands: {
+            edit: pass,
+            focusedTests: "node validation-focused-marker.mjs",
+            fullGate: pass,
+            realSurface: pass,
+            generatedSync: pass,
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    await writeFile(
+      markerScript,
+      `import { writeFileSync } from "node:fs";\nwriteFileSync("validation-focused-marker.txt", "focused-ok", "utf8");\n`,
+      "utf8",
+    );
+    await rm(markerFile, { force: true });
+    const started = parseJsonLine(
+      (
+        await runCli(
+          stageName,
+          ["./workflows/validation.mjs", runName, "--input", '{"tier":"focused"}', "--json"],
+          { cwd: sandbox, env },
+        )
+      ).stdout,
+      stageName,
+    );
+    if (started.runId !== runName) {
+      throw new StageError(stageName, `validation run ack mismatch: ${JSON.stringify(started)}`);
+    }
+    const output = parseJsonLine(
+      (await runCli(stageName, ["output", runName, "--json"], { cwd: sandbox, env })).stdout,
+      stageName,
+    );
+    if (output.status !== "completed") {
+      throw new StageError(
+        stageName,
+        `expected validation status completed, got ${JSON.stringify(output)}`,
+      );
+    }
+    const checks = Array.isArray(output.checks)
+      ? (output.checks as readonly Record<string, unknown>[])
+      : [];
+    const focusedCheck = checks.find(
+      (check) =>
+        check.passed === true &&
+        check.provenance === "runner" &&
+        typeof check.command === "string" &&
+        check.command.includes("validation-focused-marker.mjs"),
+    );
+    if (focusedCheck === undefined) {
+      throw new StageError(
+        stageName,
+        `expected a runner-provenance focused check, got ${JSON.stringify(output.checks)}`,
+      );
+    }
+    const commands = Array.isArray(output.commands)
+      ? (output.commands as readonly Record<string, unknown>[])
+      : [];
+    if (
+      !commands.some(
+        (command) =>
+          command.source === "verification" &&
+          command.key === "focusedTests" &&
+          command.passed === true,
+      )
+    ) {
+      throw new StageError(
+        stageName,
+        `expected a passing focusedTests command, got ${JSON.stringify(output.commands)}`,
+      );
+    }
+    await expectPath(stageName, markerFile, "the focused validation marker");
+    const marker = await readFile(markerFile, "utf8");
+    if (!marker.includes("focused-ok")) {
+      throw new StageError(stageName, `unexpected focused marker content: ${marker}`);
+    }
+  } finally {
+    await rm(markerFile, { force: true });
+    await rm(markerScript, { force: true });
+    await rm(mountainDir, { recursive: true, force: true });
+  }
+}
+
+async function implementationLoopFailFastStage(
+  sandbox: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const stageName = "implementation-loop-fail-fast";
+  const configPath = join(sandbox, ".trailstep", "config.json");
+  const previousConfig = existsSync(configPath) ? await readFile(configPath, "utf8") : undefined;
+  const canaryPath = join(sandbox, "agent-canary.txt");
+  const providerPath = join(sandbox, "canary-provider.mjs");
+  try {
+    await writeFile(
+      providerPath,
+      `import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+const canary = ${JSON.stringify(canaryPath)};
+mkdirSync(dirname(canary), { recursive: true });
+writeFileSync(canary, "agent-invoked", "utf8");
+process.exit(1);
+`,
+      "utf8",
+    );
+    const canaryConfig = {
+      version: 1,
+      customProviders: {
+        stub: {
+          binary: process.execPath,
+          args: [providerPath, "{{promptFile}}", "{{outputFile}}"],
+        },
+      },
+      agents: { default: [{ provider: "stub" }] },
+    };
+    await mkdir(join(sandbox, ".trailstep"), { recursive: true });
+    await writeFile(configPath, `${JSON.stringify(canaryConfig, null, 2)}\n`, "utf8");
+
+    const scenarios: readonly {
+      readonly runName: string;
+      readonly setup: () => Promise<void>;
+      readonly expected: string;
+    }[] = [
+      {
+        runName: "loop-fail-fast-malformed",
+        setup: async () => {
+          await mkdir(join(sandbox, ".mountain"), { recursive: true });
+          await writeFile(join(sandbox, ".mountain", "verification.json"), "{ not json\n", "utf8");
+        },
+        expected: "verification_contract_invalid",
+      },
+      {
+        runName: "loop-fail-fast-empty",
+        setup: async () => {
+          await rm(join(sandbox, ".mountain"), { recursive: true, force: true });
+        },
+        expected: "validation_contract_empty",
+      },
+    ];
+    for (const scenario of scenarios) {
+      await rm(canaryPath, { force: true });
+      await scenario.setup();
+      const started = parseJsonLine(
+        (
+          await runCli(
+            stageName,
+            [
+              "./workflows/implementation-loop.mjs",
+              scenario.runName,
+              "--input",
+              JSON.stringify({ request: "Do the bounded work.", verificationTier: "focused" }),
+              "--json",
+            ],
+            { cwd: sandbox, env },
+          )
+        ).stdout,
+        stageName,
+      );
+      if (started.runId !== scenario.runName) {
+        throw new StageError(
+          stageName,
+          `implementationLoop ack mismatch: ${JSON.stringify(started)}`,
+        );
+      }
+      const output = parseJsonLine(
+        (
+          await runCli(stageName, ["output", scenario.runName, "--json"], {
+            cwd: sandbox,
+            env,
+          })
+        ).stdout,
+        stageName,
+      );
+      if (output.status !== "blocked") {
+        throw new StageError(
+          stageName,
+          `${scenario.runName} expected blocked, got ${JSON.stringify(output)}`,
+        );
+      }
+      const checks = Array.isArray(output.checks) ? output.checks : [];
+      const changedFiles = Array.isArray(output.changedFiles) ? output.changedFiles : [];
+      if (checks.length !== 0 || changedFiles.length !== 0) {
+        throw new StageError(
+          stageName,
+          `${scenario.runName} expected zero checks/changedFiles, got ${JSON.stringify(output)}`,
+        );
+      }
+      const findings = Array.isArray(output.findings)
+        ? (output.findings as readonly Record<string, unknown>[])
+        : [];
+      const summaries = findings
+        .map((finding) => (typeof finding.summary === "string" ? finding.summary : ""))
+        .join("\n");
+      if (!summaries.includes(scenario.expected)) {
+        throw new StageError(
+          stageName,
+          `${scenario.runName} expected ${scenario.expected}, got ${JSON.stringify(output.findings)}`,
+        );
+      }
+      const eventsPath = join(sandbox, ".trailstep", "runs", scenario.runName, "events.jsonl");
+      const rawEvents = await readFile(eventsPath, "utf8");
+      const startedSteps: string[] = [];
+      for (const line of rawEvents.split("\n")) {
+        const trimmed = line.trim();
+        if (trimmed.length === 0) continue;
+        let event: unknown;
+        try {
+          event = JSON.parse(trimmed);
+        } catch {
+          continue;
+        }
+        if (typeof event !== "object" || event === null || Array.isArray(event)) continue;
+        const record = event as Record<string, unknown>;
+        if (record.type === "step.started" && typeof record.stepId === "string") {
+          startedSteps.push(record.stepId);
+        }
+      }
+      if (!startedSteps.includes("prepare-loop") || !startedSteps.includes("done")) {
+        throw new StageError(
+          stageName,
+          `${scenario.runName} expected prepare-loop and done steps, got ${JSON.stringify(startedSteps)}`,
+        );
+      }
+      for (const forbidden of ["plan", "implement", "fix"]) {
+        if (startedSteps.includes(forbidden)) {
+          throw new StageError(
+            stageName,
+            `${scenario.runName} unexpectedly started ${forbidden}: ${JSON.stringify(startedSteps)}`,
+          );
+        }
+      }
+      if (existsSync(canaryPath)) {
+        throw new StageError(
+          stageName,
+          `${scenario.runName} invoked the stub provider canary at ${canaryPath}`,
+        );
+      }
+    }
+  } finally {
+    await rm(join(sandbox, ".mountain"), { recursive: true, force: true });
+    await rm(canaryPath, { force: true });
+    await rm(providerPath, { force: true });
+    if (previousConfig !== undefined) {
+      await writeFile(configPath, previousConfig, "utf8");
+    } else {
+      await rm(configPath, { force: true });
+    }
+  }
+}
+
 async function dashboardStage(sandbox: string): Promise<void> {
   const runsUrl = pathToFileURL(
     join(root, packageDir("@trailstep/dashboard"), "src", "server", "runs.ts"),
@@ -680,6 +1006,10 @@ async function main(): Promise<void> {
     if (skipInit) {
       await stage("agent", () => agentStage(sandbox, env));
     }
+    await stage("validation-focused", () => validationFocusedStage(sandbox, env));
+    await stage("implementation-loop-fail-fast", () =>
+      implementationLoopFailFastStage(sandbox, env),
+    );
     await stage("doctor", () => doctorStage(sandbox, env));
     await stage("mcp", () => mcpStage(sandbox, home));
     await stage("dashboard", () => dashboardStage(sandbox));

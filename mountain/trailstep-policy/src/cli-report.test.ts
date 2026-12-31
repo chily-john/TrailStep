@@ -854,6 +854,9 @@ describe("real registry", () => {
     // Aggregate files 1362 -> 1364 (production 911 -> 912, tests 450 -> 451)
     // and edges 4227 -> 4233 (production 3090 -> 3095: value 2060 -> 2068,
     // type 1030 -> 1027; test 1134 -> 1135).
+    // Feedback-loops coherence Slice 3 changes only repo-local scripts/
+    // (smoke-surface/sandbox real-surface fixtures and managed cleanup), which
+    // are outside the analyzed tree: files/edges stay 1364 / 4233.
     expect(report.scorecard.files).toEqual({
       total: 1364,
       production: 912,

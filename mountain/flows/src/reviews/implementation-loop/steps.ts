@@ -588,9 +588,8 @@ async function replayMissingValidationRoute(input: ValidateStepInput): Promise<C
   }
   return loopDoneStep({
     status: "blocked",
-    summary: `Implementation blocked: deterministic validation result for round ${input.validationRound} is missing or corrupt on replay.`,
-    reason:
-      "The persisted deterministic validation result is missing or corrupt on replay; refusing to re-read the project or report success.",
+    summary: `Implementation blocked: deterministic validation result for round ${input.validationRound} is missing on replay.`,
+    reason: `${IMPLEMENTATION_LOOP_FAILURE_CODES.validationReplayMissing}: the persisted deterministic validation result for round ${input.validationRound} is missing on replay; refusing to re-read the project or report success.`,
     planAttempt: input.planAttempt,
     validationRound: input.validationRound,
     fixAttemptsUsed: input.fixAttemptsUsed,

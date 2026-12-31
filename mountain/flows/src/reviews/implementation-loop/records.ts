@@ -1,6 +1,7 @@
 import { globalState, state } from "@trailstep/authoring";
 import {
   type AgentCellFinding,
+  isValidAgentCellChecks,
   isValidAgentCellFindings,
 } from "../../shared/agent-cell/agent-cell.js";
 import type { ValidationExecutionResult } from "../../validation/validation.js";
@@ -27,11 +28,11 @@ export function isValidationExecutionResult(value: unknown): value is Validation
     return false;
   }
   return (
-    Array.isArray(value.checks) &&
-    Array.isArray(value.findings) &&
+    isValidAgentCellChecks(value.checks) &&
+    value.checks.every((check) => check.provenance === "runner") &&
+    isValidAgentCellFindings(value.findings) &&
     Array.isArray(value.commands) &&
-    Array.isArray(value.artifacts) &&
-    isValidAgentCellFindings(value.findings)
+    Array.isArray(value.artifacts)
   );
 }
 

@@ -252,34 +252,37 @@ const retroRoute = [
  * attempts on failed validation or blocking review findings. `done` aggregates
  * the typed output; attempts that exhaust the fix budget route directly to
  * `done` blocked.
+ *
+ * Scenarios cover every terminal branch class with the minimal repetition
+ * needed to reach it (one plan revision, one fix attempt): planner blocked,
+ * plan review blocked on the first attempt or after revision, implementer
+ * blocked, validation blocked with zero fixes, fix blocked after either
+ * validation or review triggering it, validation-fix exhaustion after one fix,
+ * review-fix followed by failed validation exhaustion, and both fix paths
+ * completing. Every branch is also declared with the plan-revision prefix
+ * because plan attempt 2 can block, implement, validate, fix, exhaust or
+ * complete independently. Further fix attempts within `maxFixAttempts` repeat
+ * the already declared `validate` -> `fix` / `review` -> `fix` ids, so they add
+ * no new route entry.
  */
-const implementationLoopCompleted = [
+const implementationLoopPlan = ["prepare-loop", "plan", "plan-review"] as const;
+const implementationLoopImplemented = [...implementationLoopPlan, "implement"] as const;
+const implementationLoopRevisedPlan = [
   "prepare-loop",
   "plan",
   "plan-review",
+  "plan",
+  "plan-review",
+] as const;
+const implementationLoopRevisedImplemented = [
+  ...implementationLoopRevisedPlan,
   "implement",
-  "validate",
-  "review",
-  "done",
 ] as const;
 const implementationLoopRoutes = {
-  completed: implementationLoopCompleted,
-  "plan-revision": [
-    "prepare-loop",
-    "plan",
-    "plan-review",
-    "plan",
-    "plan-review",
-    "implement",
-    "validate",
-    "review",
-    "done",
-  ],
+  completed: [...implementationLoopImplemented, "validate", "review", "done"],
+  "plan-revision": [...implementationLoopRevisedImplemented, "validate", "review", "done"],
   "validation-fix": [
-    "prepare-loop",
-    "plan",
-    "plan-review",
-    "implement",
+    ...implementationLoopImplemented,
     "validate",
     "fix",
     "validate",
@@ -287,10 +290,7 @@ const implementationLoopRoutes = {
     "done",
   ],
   "review-fix": [
-    "prepare-loop",
-    "plan",
-    "plan-review",
-    "implement",
+    ...implementationLoopImplemented,
     "validate",
     "review",
     "fix",
@@ -299,8 +299,75 @@ const implementationLoopRoutes = {
     "done",
   ],
   "plan-blocked": ["prepare-loop", "plan", "done"],
-  "plan-review-blocked": ["prepare-loop", "plan", "plan-review", "plan", "plan-review", "done"],
-  "validation-blocked": ["prepare-loop", "plan", "plan-review", "implement", "validate", "done"],
+  "plan-blocked-revision": ["prepare-loop", "plan", "plan-review", "plan", "done"],
+  "plan-review-blocked-immediate": ["prepare-loop", "plan", "plan-review", "done"],
+  "plan-review-blocked": [...implementationLoopRevisedPlan, "done"],
+  "implement-blocked": [...implementationLoopImplemented, "done"],
+  "implement-blocked-revision": [...implementationLoopRevisedImplemented, "done"],
+  "validation-blocked": [...implementationLoopImplemented, "validate", "done"],
+  "validation-blocked-revision": [...implementationLoopRevisedImplemented, "validate", "done"],
+  "validation-fix-blocked": [...implementationLoopImplemented, "validate", "fix", "done"],
+  "validation-fix-blocked-revision": [
+    ...implementationLoopRevisedImplemented,
+    "validate",
+    "fix",
+    "done",
+  ],
+  "validation-fix-exhausted": [
+    ...implementationLoopImplemented,
+    "validate",
+    "fix",
+    "validate",
+    "done",
+  ],
+  "validation-fix-exhausted-revision": [
+    ...implementationLoopRevisedImplemented,
+    "validate",
+    "fix",
+    "validate",
+    "done",
+  ],
+  "validation-fix-revision": [
+    ...implementationLoopRevisedImplemented,
+    "validate",
+    "fix",
+    "validate",
+    "review",
+    "done",
+  ],
+  "review-fix-blocked": [...implementationLoopImplemented, "validate", "review", "fix", "done"],
+  "review-fix-blocked-revision": [
+    ...implementationLoopRevisedImplemented,
+    "validate",
+    "review",
+    "fix",
+    "done",
+  ],
+  "review-fix-validation-exhausted": [
+    ...implementationLoopImplemented,
+    "validate",
+    "review",
+    "fix",
+    "validate",
+    "done",
+  ],
+  "review-fix-validation-exhausted-revision": [
+    ...implementationLoopRevisedImplemented,
+    "validate",
+    "review",
+    "fix",
+    "validate",
+    "done",
+  ],
+  "review-fix-revision": [
+    ...implementationLoopRevisedImplemented,
+    "validate",
+    "review",
+    "fix",
+    "validate",
+    "review",
+    "done",
+  ],
 } as const satisfies WorkflowRoutes;
 
 /** `validation` is one deterministic linear route with no agent step. */

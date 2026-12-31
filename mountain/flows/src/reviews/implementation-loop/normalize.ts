@@ -164,15 +164,7 @@ export function normalizeImplementResult(
 export function normalizeValidationChecks(
   checks: readonly ValidationCheck[] | undefined,
 ): readonly AgentCellCheck[] {
-  const runnerChecks = (checks ?? []).map((check) => ({
-    command: clipText(check.command, IMPLEMENTATION_LOOP_LIMITS.maxCheckCommandLength),
-    passed: check.passed,
-    provenance: "runner" as const,
-    ...(check.outputExcerpt === undefined
-      ? {}
-      : { outputExcerpt: clipText(check.outputExcerpt, 1_000) }),
-  }));
-  return normalizeAgentCellChecks(runnerChecks).filter((check) => check.provenance === "runner");
+  return normalizeAgentCellChecks(checks ?? []).filter((check) => check.provenance === "runner");
 }
 
 export function normalizeValidationFindings(
@@ -350,24 +342,33 @@ export function surfaceResolutionSection(surface: PersistedSurfaceResolution): {
   if (!surface.ok) {
     return {
       availability: "degraded",
-      section: [
-        "## Project surface contract",
-        "",
-        "Source: degraded (project surface contract unavailable)",
-        `${surface.failure.code}: ${surface.failure.message}`,
-        "Report the degraded surface contract instead of inventing surfaces.",
-      ].join("\n"),
+      section: clipText(
+        [
+          "## Project surface contract",
+          "",
+          "Source: degraded (project surface contract unavailable)",
+          `${surface.failure.code}: ${surface.failure.message}`,
+          "Report the degraded surface contract instead of inventing surfaces.",
+        ].join("\n"),
+        IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
+      ),
     };
   }
   if (!surface.present) {
     return {
       availability: "absent",
-      section: surfaceContractSection(undefined),
+      section: clipText(
+        surfaceContractSection(undefined),
+        IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
+      ),
     };
   }
   return {
     availability: "present",
-    section: surfaceContractSection(surface.contract),
+    section: clipText(
+      surfaceContractSection(surface.contract),
+      IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
+    ),
   };
 }
 

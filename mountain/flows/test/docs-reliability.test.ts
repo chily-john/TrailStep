@@ -10,7 +10,12 @@ import {
   planArchitecturePublication,
 } from "../src/architecture-charter/steps/approval/publish.js";
 import { INVENTORY_CACHE_PATH } from "../src/architecture-charter/steps/inventory/source.js";
-import { architectureCharter, projectReview, retro } from "../src/index.js";
+import { architectureCharter, implementationLoop, projectReview, retro } from "../src/index.js";
+import {
+  IMPLEMENTATION_LOOP_LIMITS,
+  IMPLEMENTATION_LOOP_TIERS,
+  implementationLoopInput,
+} from "../src/reviews/implementation-loop/schema.js";
 import { projectReviewInput } from "../src/reviews/project-review/schema.js";
 import { retroInput } from "../src/reviews/retro/schema.js";
 import {
@@ -142,6 +147,48 @@ describe("projectReview reliability documentation", () => {
     expect(section).toMatch(/malformed, unsupported or unreadable verification data/i);
     expect(section).toMatch(/maxFindings/);
     expect(section).toMatch(/shared finding shape/);
+  });
+});
+
+describe("implementationLoop reliability documentation", () => {
+  it("documents the registered id, valid example input, required-only input, bounds and guarantees", async () => {
+    const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+    const start = readme.indexOf("### `implementationLoop`");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const nextSection = readme.indexOf("\n### `", start + 1);
+    expect(nextSection).toBeGreaterThan(start);
+    const section = readme.slice(start, nextSection);
+
+    const documentedId = readme.match(/^- `implementationLoop`: default registered id `([^`]+)`;/m);
+    expect(documentedId).not.toBeNull();
+    expect(documentedId?.[1]).toBe(implementationLoop.id);
+
+    const jsonExample = section.match(/```json\n([\s\S]*?)```/);
+    expect(jsonExample).not.toBeNull();
+    const exampleInput: unknown = JSON.parse(jsonExample?.[1] ?? "");
+    expect(implementationLoopInput.validate(exampleInput)).toBe(true);
+
+    expect(section).toMatch(/required-only/i);
+    expect(section).toContain('{ "request": "..." }');
+    expect(implementationLoopInput.validate({ request: "..." })).toBe(true);
+
+    for (const tier of IMPLEMENTATION_LOOP_TIERS) {
+      expect(section).toContain(`\`${tier}\``);
+    }
+    expect(section).not.toMatch(/`surface`\s*(?:tier|\))/i);
+    expect(section).toMatch(
+      new RegExp(
+        `integer ${IMPLEMENTATION_LOOP_LIMITS.minFixAttempts} through ${IMPLEMENTATION_LOOP_LIMITS.maxFixAttempts}; default ${IMPLEMENTATION_LOOP_LIMITS.defaultFixAttempts}`,
+        "i",
+      ),
+    );
+
+    expect(section).toMatch(/no managed worktree/i);
+    expect(section).toMatch(/never auto-commits, merges, pushes, or opens pull requests/i);
+    expect(section).toMatch(/not by an operating-system sandbox/i);
+    expect(section).toContain("runner-provenance checks");
+    expect(section).toMatch(/completed-step replay never re-reads `\.mountain\/`/i);
+    expect(section).toMatch(/blocked/i);
   });
 });
 

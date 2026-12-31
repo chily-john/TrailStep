@@ -5,7 +5,11 @@ import { dirname, join } from "node:path";
 import { runWorkflow, stubProviderConfig, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
 import { implementationLoop } from "./implementation-loop.js";
-import { IMPLEMENTATION_LOOP_STATE_KEYS, implementationLoopOutput } from "./schema.js";
+import {
+  IMPLEMENTATION_LOOP_LIMITS,
+  IMPLEMENTATION_LOOP_STATE_KEYS,
+  implementationLoopOutput,
+} from "./schema.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -92,6 +96,53 @@ function visitedStepIds(result: {
   return result.events
     .filter((event) => event.type === "step.started" && event.stepId !== undefined)
     .map((event) => String(event.stepId));
+}
+
+async function replayWithGlobalStateEdit(options: {
+  readonly name: string;
+  readonly fullGate: string;
+  readonly input: Parameters<typeof implementationLoop>[0];
+  readonly setup?: (cwd: string) => Promise<void>;
+  readonly edit: (globalState: JsonObject, runDir: string) => void | Promise<void>;
+}) {
+  const cwd = tmpProject(options.name);
+  await writeVerificationContract(cwd, options.fullGate);
+  await options.setup?.(cwd);
+  let savedState: string | undefined;
+  const failed = await runWorkflow({
+    workflow: implementationLoop,
+    input: options.input,
+    runName: `${options.name}-initial`,
+    cwd,
+    trailstepConfig: baseConfig,
+    workingAgentProcessRunner: createRunner(passingScripts(), cwd).runner,
+    eventSink: async (event) => {
+      if (event.type !== "step.completed" || event.stepId !== "validate") return;
+      const runDir = join(cwd, ".trailstep", "runs", event.runId);
+      const statePath = join(runDir, "state.json");
+      savedState = await readFile(statePath, "utf8");
+      const globalStatePath = join(runDir, "global-state.json");
+      const globalState = JSON.parse(await readFile(globalStatePath, "utf8")) as JsonObject;
+      await options.edit(globalState, runDir);
+      await writeFile(globalStatePath, `${JSON.stringify(globalState, null, 2)}\n`, "utf8");
+      await rm(statePath, { force: true });
+      await mkdir(statePath, { recursive: true });
+    },
+  });
+  expect(failed.status, `${options.name} initial run must fail after validate`).toBe("failure");
+  if (failed.status !== "failure") throw new Error("initial run did not fail");
+  if (savedState === undefined) throw new Error("validate step never completed");
+  const statePath = join(failed.runDir, "state.json");
+  await rm(statePath, { recursive: true, force: true });
+  await writeFile(statePath, savedState, "utf8");
+  await rm(join(cwd, ".mountain"), { recursive: true, force: true });
+  return await runWorkflow({
+    workflow: implementationLoop,
+    retry: { runDir: failed.runDir, kind: "manual" },
+    cwd,
+    trailstepConfig: baseConfig,
+    workingAgentProcessRunner: createRunner(passingScripts(), cwd).runner,
+  });
 }
 
 const baseConfig = stubProviderConfig();
@@ -540,5 +591,91 @@ describe("implementationLoop workflow", () => {
         finding.summary.includes("implementation_loop_validation_replay_missing"),
       ),
     ).toBe(true);
+  });
+
+  it("fails closed as typed blocked replay when persisted validation checks are corrupt or non-runner", async () => {
+    const scenarios: Array<{
+      readonly label: string;
+      readonly checks: readonly JsonObject[];
+    }> = [
+      {
+        label: "corrupt-shape",
+        checks: [{ command: "node -e ok", passed: "yes", provenance: "runner", extra: true }],
+      },
+      {
+        label: "non-runner-provenance",
+        checks: [{ command: 'node -e "process.exit(0)"', passed: true, provenance: "cell" }],
+      },
+      {
+        label: "missing-command",
+        checks: [{ passed: true, provenance: "runner" }],
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const resumed = await replayWithGlobalStateEdit({
+        name: `trailstep-implementation-loop-replay-${scenario.label}-`,
+        fullGate: 'node -e "process.exit(0)"',
+        input: { request: "Replay corrupted persisted validation." },
+        edit: (globalState) => {
+          const entry = globalState[IMPLEMENTATION_LOOP_STATE_KEYS.validation(1)] as
+            | Record<string, unknown>
+            | undefined;
+          if (entry === undefined) throw new Error("persisted validation result missing");
+          entry.checks = scenario.checks;
+        },
+      });
+      const failureMessage = resumed.status === "failure" ? `: ${resumed.failure.message}` : "";
+      expect(resumed.status, `${scenario.label}${failureMessage}`).toBe("success");
+      if (resumed.status !== "success") continue;
+      expect(resumed.output.status, scenario.label).toBe("blocked");
+      expect(resumed.output.checks, scenario.label).toEqual([]);
+      expect(
+        resumed.output.findings.some((finding) =>
+          finding.summary.includes("implementation_loop_validation_replay_missing"),
+        ),
+        scenario.label,
+      ).toBe(true);
+    }
+  });
+
+  it("clips an oversized valid surface section before persisting and replays it", async () => {
+    const longArg = "a".repeat(4_000);
+    const surfaceContract = {
+      schemaVersion: 1,
+      surfaces: {
+        cli: {
+          kind: "cli",
+          cwd: ".",
+          drive: Array.from({ length: 8 }, (_, index) => ({
+            id: `drive-${index}`,
+            command: [process.execPath, "-e", longArg],
+          })),
+        },
+      },
+    };
+    let persistedSurfaceSection = "";
+    const resumed = await replayWithGlobalStateEdit({
+      name: "trailstep-implementation-loop-surface-bound-",
+      fullGate: 'node -e "process.exit(0)"',
+      input: { request: "Replay oversized valid surface contract." },
+      setup: async (cwd) => {
+        await writeAt(cwd, ".mountain/validation.json", `${JSON.stringify(surfaceContract)}\n`);
+      },
+      edit: (globalState) => {
+        const prepared = globalState[IMPLEMENTATION_LOOP_STATE_KEYS.prepared] as
+          | { readonly surfaceSection?: unknown }
+          | undefined;
+        persistedSurfaceSection =
+          typeof prepared?.surfaceSection === "string" ? prepared.surfaceSection : "";
+      },
+    });
+    expect(persistedSurfaceSection.length).toBeGreaterThan(0);
+    expect(persistedSurfaceSection.length).toBeLessThanOrEqual(
+      IMPLEMENTATION_LOOP_LIMITS.maxValidationSectionLength,
+    );
+    expect(resumed.status).toBe("success");
+    if (resumed.status !== "success") return;
+    expect(resumed.output.status).toBe("completed");
   });
 });

@@ -120,6 +120,14 @@ export const implementationLoopInput = jsonSchema<ImplementationLoopInput>({
   additionalProperties: false,
 });
 
+const implementationLoopCheckJsonSchema = {
+  ...agentCellCheckJsonSchema,
+  properties: {
+    ...agentCellCheckJsonSchema.properties,
+    provenance: { type: "string", enum: ["runner"] },
+  },
+} as const;
+
 export const implementationLoopOutput = jsonSchema<ImplementationLoopOutput>({
   type: "object",
   properties: {
@@ -133,7 +141,7 @@ export const implementationLoopOutput = jsonSchema<ImplementationLoopOutput>({
     checks: {
       type: "array",
       maxItems: IMPLEMENTATION_LOOP_LIMITS.maxChecks,
-      items: agentCellCheckJsonSchema,
+      items: implementationLoopCheckJsonSchema,
     },
     changedFiles: {
       type: "array",

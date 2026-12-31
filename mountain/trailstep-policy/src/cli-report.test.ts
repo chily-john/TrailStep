@@ -391,13 +391,13 @@ describe("real registry", () => {
         components: 0,
       },
       edges: {
-        total: 763,
+        total: 764,
         production: {
           total: 532,
           value: 387,
           type: 145,
         },
-        test: 231,
+        test: 232,
         component: {
           total: 0,
           value: 0,
@@ -801,10 +801,10 @@ describe("real registry", () => {
     // workflow modules under the existing reviews band root (6 production files
     // and 3 test files) plus prompt/role/registration routing coverage: flows
     // files 268 -> 277 (production 188 -> 194, tests 80 -> 83), edges 724 ->
-    // 763 (production 499 -> 532: value 361 -> 387, type 138 -> 145; test 225
-    // -> 231). Aggregate files 1325 -> 1334 (production 889 -> 895, tests 435
-    // -> 438), edges 4062 -> 4101 (production 2971 -> 3004: value 1966 -> 1992,
-    // type 1005 -> 1012; test 1088 -> 1094).
+    // 764 (production 499 -> 532: value 361 -> 387, type 138 -> 145; test 225
+    // -> 232). Aggregate files 1325 -> 1334 (production 889 -> 895, tests 435
+    // -> 438), edges 4062 -> 4102 (production 2971 -> 3004: value 1966 -> 1992,
+    // type 1005 -> 1012; test 1088 -> 1095).
     expect(report.scorecard.files).toEqual({
       total: 1334,
       production: 895,
@@ -812,9 +812,9 @@ describe("real registry", () => {
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4101,
+      total: 4102,
       production: { total: 3004, value: 1992, type: 1012 },
-      test: 1094,
+      test: 1095,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

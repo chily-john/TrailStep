@@ -350,6 +350,68 @@ async function dryRunValidation(): Promise<{
   return { status: result.status, visited: startedStepIds(result) };
 }
 
+type DryRunSuccessResult = Extract<
+  Awaited<ReturnType<typeof runWorkflow>>,
+  { readonly status: "success" }
+>;
+
+async function dryRunImplementationLoop(options: {
+  readonly runName: string;
+  readonly input: Parameters<typeof createFlows.implementationLoop>[0];
+  readonly verificationFullGate: string;
+  readonly outputs: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>;
+}): Promise<{ readonly result: DryRunSuccessResult; readonly visited: string[] }> {
+  const cwd = tmpProject(`trailstep-flows-${options.runName}-`);
+  const pass = 'node -e "process.exit(0)"';
+  await mkdir(path.join(cwd, ".mountain"), { recursive: true });
+  await writeFile(
+    path.join(cwd, ".mountain", "verification.json"),
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        commands: {
+          edit: pass,
+          focusedTests: pass,
+          fullGate: options.verificationFullGate,
+          realSurface: pass,
+          generatedSync: pass,
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  const counts = new Map<string, number>();
+  const result = await runWorkflow({
+    workflow: createFlows.implementationLoop,
+    input: options.input,
+    cwd,
+    runName: options.runName,
+    trailstepConfig: stubTrailstepConfig,
+    workingAgentProcessRunner: async (request) => {
+      const match = request.outputFile.match(/\/steps\/\d+-([^/]+)\//);
+      const stepId = match?.[1];
+      const queue = stepId === undefined ? undefined : options.outputs[stepId];
+      if (stepId === undefined || queue === undefined) {
+        throw new Error(`Unexpected agent request: ${request.outputFile}`);
+      }
+      const index = counts.get(stepId) ?? 0;
+      counts.set(stepId, index + 1);
+      const output = queue[Math.min(index, queue.length - 1)];
+      if (output === undefined) {
+        throw new Error(`No stub output for ${stepId}`);
+      }
+      await writeFile(request.outputFile, JSON.stringify(output), "utf8");
+      return { exitCode: 0 };
+    },
+  });
+  if (result.status !== "success") {
+    throw new Error(`implementationLoop dry run ended ${result.status}: ${result.failure.message}`);
+  }
+  return { result, visited: startedStepIds(result) };
+}
+
 interface AgentRoleSite {
   readonly role: string;
   readonly where: string;
@@ -675,6 +737,72 @@ describe("declared workflow routing", () => {
     }
     expect(result.output).toMatchObject({ status: "completed", changedFiles: ["src/example.ts"] });
     expect(startedStepIds(result)).toEqual(workflows.implementationLoop.completed);
+  });
+
+  it("visits exactly the declared implementationLoop first-attempt plan-review blocked step ids", async () => {
+    const { result, visited } = await dryRunImplementationLoop({
+      runName: "routing-loop-plan-review-blocked-immediate",
+      input: { request: "Block the plan review on the first attempt." },
+      verificationFullGate: 'node -e "process.exit(0)"',
+      outputs: {
+        plan: [
+          {
+            status: "completed",
+            summary: "Stubbed plan completed.",
+            plan: "1. Change src/example.ts.",
+          },
+        ],
+        "plan-review": [
+          {
+            status: "blocked",
+            summary: "Plan review is blocked immediately.",
+            findings: [],
+          },
+        ],
+      },
+    });
+    expect(result.output).toMatchObject({ status: "blocked" });
+    expect(visited).toEqual(workflows.implementationLoop["plan-review-blocked-immediate"]);
+  });
+
+  it("visits exactly the declared implementationLoop validation-fix exhaustion step ids", async () => {
+    const { result, visited } = await dryRunImplementationLoop({
+      runName: "routing-loop-validation-fix-exhausted",
+      input: { request: "Exhaust the single fix attempt.", maxFixAttempts: 1 },
+      verificationFullGate: 'node -e "process.exit(1)"',
+      outputs: {
+        plan: [
+          {
+            status: "completed",
+            summary: "Stubbed plan completed.",
+            plan: "1. Change src/example.ts.",
+          },
+        ],
+        "plan-review": [
+          {
+            status: "completed",
+            summary: "Stubbed plan review completed.",
+            findings: [],
+          },
+        ],
+        implement: [
+          {
+            status: "completed",
+            summary: "Stubbed implement completed.",
+            changedFiles: ["src/example.ts"],
+          },
+        ],
+        fix: [
+          {
+            status: "completed",
+            summary: "Stubbed fix completed.",
+            changedFiles: ["src/fix.ts"],
+          },
+        ],
+      },
+    });
+    expect(result.output).toMatchObject({ status: "blocked" });
+    expect(visited).toEqual(workflows.implementationLoop["validation-fix-exhausted"]);
   });
 
   it("visits exactly the declared orchestrator verify step ids in a stubbed dry run", async () => {

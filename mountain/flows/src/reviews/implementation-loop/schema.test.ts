@@ -82,6 +82,12 @@ describe("implementationLoop input schema and bounds", () => {
       changedFiles: ["src/a.ts"],
     };
     expect(implementationLoopOutput.validate(output)).toBe(true);
+    expect(
+      implementationLoopOutput.validate({
+        ...output,
+        checks: [{ command: "node -e exit", passed: true, provenance: "cell" }],
+      }),
+    ).toBe(false);
     expect(implementationLoopOutput.validate({ ...output, checks: [] })).toBe(true);
     expect(implementationLoopOutput.validate({ ...output, status: "blocked" })).toBe(true);
     expect(implementationLoopOutput.validate({ ...output, status: "done" })).toBe(false);

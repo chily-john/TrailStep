@@ -127,6 +127,24 @@ trailstep add ./workflows/feature-summary.workflow.ts#featureSummary --scope pro
 trailstep project/feature-summary --input '{"request":"Add CSV export."}'
 ```
 
+## Reading run evidence from workflow packages
+
+Workflow packages that author against `@trailstep/authoring` only can read a bounded summary of local run evidence with `readRunEvidenceDigest`. It wraps the core run-evidence read lane so flow callers do not import `@trailstep/core` directly. The helper is read-only: it never writes run artifacts or project files and exposes no mutation seam.
+
+Inputs are explicit: there are no ambient environment or working-directory reads. `projectDirectory` is required and is resolved into an explicit local project identity; `runsRoot` is optional and defaults to `<projectDirectory>/.trailstep/runs`. Optional filters are `since`, `until`, `workflowId`, `state`, `limit` (clamped to 1..50, default 20), `runIds` (bounded to 20 explicit ids), `now` (a deterministic observation clock), and `limits` (a bounded subset of the core query budgets, clamped under conservative caps such as `maxRuns <= 50` and `deadlineMs <= 2000`).
+
+`readRunEvidenceDigest` returns JSON-serializable `RunEvidenceDigestResult` values: `entries`, `coverage` (`complete`, `partial`, or `unknown`), `truncated`, `scannedRuns`, `archivedRuns`, `bytesRead`, and bounded `diagnostics`. Each `RunEvidenceDigestEntry` carries `runId`, optional `workflowId`, execution `state`, storage location, coverage, `observedAt`, optional `lastTimestamp`, optional `usage`, `pendingWaitCount`, and an optional bounded `failure` summary. Raw event trails and transcripts are never returned. A blank `projectDirectory` throws a programmer error; a missing runs root returns an empty result with core coverage and diagnostics instead of failing.
+
+```ts
+import { readRunEvidenceDigest } from "@trailstep/authoring";
+
+const digest = await readRunEvidenceDigest({
+  projectDirectory: "/path/to/project",
+  workflowId: "my-workflow",
+  limit: 20,
+});
+```
+
 ## Packaging prompt fragments
 
 If a published workflow imports markdown prompt fragments, prefer bundling them into the workflow entrypoint so the installed package has no runtime file-path assumptions. With `tsup`, use raw imports plus the text loader:

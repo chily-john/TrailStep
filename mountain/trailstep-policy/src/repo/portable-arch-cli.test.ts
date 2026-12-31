@@ -176,8 +176,10 @@ describe("portable architecture CLI entry", () => {
     // and its tests, and add two CLI test files: 1191 -> 1200 files and
     // 3667 -> 3690 edges. Verification-loop slices 1-3 add 22 flows files and
     // 66 flows edges: 1200 -> 1222 files and 3690 -> 3756 edges.
-    expect(written.files.total).toBe(1222);
-    expect(written.edges.total).toBe(3756);
+    // Review/retro work-order slice 1 adds the authoring evidence digest helper
+    // and its test: 1222 -> 1224 files and 3756 -> 3759 edges.
+    expect(written.files.total).toBe(1224);
+    expect(written.edges.total).toBe(3759);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

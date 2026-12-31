@@ -61,6 +61,11 @@ export type ResolvedAgentExecutionConfig = authoring.ResolvedAgentExecutionConfi
 export type RetryPolicy = authoring.RetryPolicy;
 export type RetryPolicyInput = authoring.RetryPolicyInput;
 export type RunnableContinuationNode = authoring.RunnableContinuationNode;
+export type {
+  RunEvidenceDigestEntry,
+  RunEvidenceDigestOptions,
+  RunEvidenceDigestResult,
+} from "./run-evidence.js";
 export type Schema<T extends PlainObject = PlainObject> = authoring.Schema<T>;
 export type ShapeInput<T extends PlainObject = PlainObject> = authoring.ShapeInput<T>;
 export type ShapeObject = authoring.ShapeObject;
@@ -277,4 +282,5 @@ export const defineWorkflow: <
 >(
   options: WorkflowBuilderOptions<TInput, TOutput>,
 ) => DefinedWorkflow<TInput, TOutput> = authoring.defineWorkflow;
+export { readRunEvidenceDigest } from "./run-evidence.js";
 export { nonEmptyOptional, nonEmptyOrDefault } from "./strings.js";

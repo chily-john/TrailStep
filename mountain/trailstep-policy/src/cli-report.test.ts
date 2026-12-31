@@ -327,19 +327,19 @@ describe("real registry", () => {
       layer: "surfaces",
       gate: "block",
       files: {
-        total: 7,
-        production: 2,
-        tests: 5,
+        total: 9,
+        production: 3,
+        tests: 6,
         components: 0,
       },
       edges: {
-        total: 10,
+        total: 13,
         production: {
-          total: 1,
-          value: 1,
-          type: 0,
+          total: 3,
+          value: 2,
+          type: 1,
         },
-        test: 9,
+        test: 10,
         component: {
           total: 0,
           value: 0,
@@ -753,16 +753,21 @@ describe("real registry", () => {
     // files 1200 -> 1222 (production 821 -> 834, tests 378 -> 387), edges
     // 3690 -> 3756 (production 2773 -> 2813: value 1812 -> 1845, type 961 ->
     // 968; test 914 -> 940).
+    // Review/retro work-order slice 1 adds the authoring evidence digest helper
+    // and its test (1 production file, 1 test file):
+    // files 1222 -> 1224 (production 834 -> 835, tests 387 -> 388), edges
+    // 3756 -> 3759 (production 2813 -> 2815: value 1845 -> 1846, type 968 ->
+    // 969; test 940 -> 941).
     expect(report.scorecard.files).toEqual({
-      total: 1222,
-      production: 834,
-      tests: 387,
+      total: 1224,
+      production: 835,
+      tests: 388,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 3756,
-      production: { total: 2813, value: 1845, type: 968 },
-      test: 940,
+      total: 3759,
+      production: { total: 2815, value: 1846, type: 969 },
+      test: 941,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

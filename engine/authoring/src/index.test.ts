@@ -44,6 +44,10 @@ describe("@trailstep/authoring exports", () => {
     expect(workflow.input).toBeTypeOf("function");
   });
 
+  it("exports the run evidence digest helper from the public entrypoint", () => {
+    expect(Authoring.readRunEvidenceDigest).toBeTypeOf("function");
+  });
+
   it("re-exports globalState from the public authoring entrypoint", () => {
     const globalState = (
       Authoring as unknown as {

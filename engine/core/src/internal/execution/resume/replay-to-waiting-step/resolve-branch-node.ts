@@ -102,7 +102,7 @@ export async function branchEntryState(
  * branch descends into the invoked workflow's start continuation so replay
  * begins at the branch's first step; a step branch is itself the entry.
  */
-export function branchEntryNode(node: ContinuationResult): ContinuationResult {
+function branchEntryNode(node: ContinuationResult): ContinuationResult {
   if (isWorkflowInvocationNode(node)) {
     return resolveBranchEntry(node.workflow.start(node.input)) ?? node;
   }

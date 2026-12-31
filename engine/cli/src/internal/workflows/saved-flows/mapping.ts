@@ -11,15 +11,15 @@ import {
  * every direct property value is either a `{ "$from": "<expression>" }`
  * reference or a literal deep-copied verbatim.
  */
-export const SAVED_FLOW_REFERENCE_PATTERN =
+const SAVED_FLOW_REFERENCE_PATTERN =
   /^(?:input|steps\.[a-z0-9][a-z0-9_-]*)(?:(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[[0-9]+\]))*$/u;
 
 const REFERENCE_OBJECT_KEY = "$from";
 const MAX_DIAGNOSTIC_FIELD_TEXT = 240;
 
-export type MappingPathSegment = string | number;
+type MappingPathSegment = string | number;
 
-export type MappingReference =
+type MappingReference =
   | { readonly kind: "input"; readonly path: readonly MappingPathSegment[] }
   | {
       readonly kind: "step";
@@ -27,18 +27,18 @@ export type MappingReference =
       readonly path: readonly MappingPathSegment[];
     };
 
-export interface MappingSources {
+interface MappingSources {
   readonly input: PlainObject;
   readonly steps: Readonly<Record<string, PlainObject>>;
 }
 
-export interface MappingResolutionContext {
+interface MappingResolutionContext {
   readonly composition: string;
   readonly stepId?: string;
   readonly output?: boolean;
 }
 
-export interface MappingValidationContext {
+interface MappingValidationContext {
   readonly basePath: string;
   readonly file?: string;
   readonly name?: string;

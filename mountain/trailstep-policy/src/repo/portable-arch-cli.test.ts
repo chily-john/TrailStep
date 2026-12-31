@@ -229,9 +229,10 @@ describe("portable architecture CLI entry", () => {
     // files and 4102 -> 4133 edges. Slice 1B (saved-flow store/descriptor/
     // mapping/composition runtime core): 1337 -> 1350 files and 4133 -> 4168
     // edges. Slice 2 (resolver/catalog/MCP integration + pipe/--save CLI):
-    // 1350 -> 1360 files and 4168 -> 4215 edges.
+    // 1350 -> 1360 files and 4168 -> 4215 edges. Saved-flow dead-code cleanup
+    // drops the door's unused mapping re-export edge pair: 4215 -> 4213.
     expect(written.files.total).toBe(1360);
-    expect(written.edges.total).toBe(4215);
+    expect(written.edges.total).toBe(4213);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

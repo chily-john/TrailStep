@@ -6,7 +6,6 @@ export type {
   ResumeWaitOptions,
   RunContinuationResult,
   SplitPostStage,
-  StepPostContinuations,
   WaitingWait,
   WorkflowInvocationContext,
   WorkflowInvocationFrame,

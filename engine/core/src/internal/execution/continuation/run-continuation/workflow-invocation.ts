@@ -90,7 +90,7 @@ export function splitPostStagesForContinuation(options: {
   return stages;
 }
 
-export function splitPostStagesForFrames(
+function splitPostStagesForFrames(
   invocationFrames: readonly WorkflowInvocationFrame[],
   currentWorkflowOutputSchema: ReturnType<typeof normalizeShape> | undefined,
   currentWorkflowId: string,

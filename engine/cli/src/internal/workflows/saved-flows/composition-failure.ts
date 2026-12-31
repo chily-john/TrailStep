@@ -15,7 +15,7 @@ const OUTPUT_STEP_PREFIX = "composition-output-";
 const MAX_FAILURE_MESSAGE = 600;
 const MAX_OUTPUT_SUMMARY = 300;
 
-export type CompositionStageStatus = "blocked" | "cancelled";
+type CompositionStageStatus = "blocked" | "cancelled";
 
 /** Pure blocked/cancelled stage-output predicate shared by the boundary steps. */
 export function compositionStageOutputStatus(output: unknown): CompositionStageStatus | undefined {

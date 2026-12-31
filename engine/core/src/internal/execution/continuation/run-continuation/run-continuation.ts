@@ -31,7 +31,6 @@ export type {
   ResumeWaitOptions,
   RunContinuationOptions,
   RunContinuationResult,
-  StepPostContinuations,
   WorkflowInvocationContext,
   WorkflowInvocationFrame,
 } from "./step/step.js";

@@ -33,7 +33,7 @@ export interface SavedFlowStoreEntry {
   readonly descriptor: SavedFlowDescriptor;
 }
 
-export interface SaveSavedFlowOptions {
+interface SaveSavedFlowOptions {
   readonly force?: boolean;
 }
 

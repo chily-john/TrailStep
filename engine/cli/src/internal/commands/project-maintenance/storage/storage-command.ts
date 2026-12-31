@@ -1,5 +1,6 @@
 import type {
   StorageLifecycleAction,
+  StorageLifecycleApplyResult,
   StorageLifecycleFailure,
   StorageLifecycleStatus,
 } from "@trailstep/core";
@@ -22,8 +23,10 @@ import {
 import { loadTrailStepConfig } from "../../../project/config/config.js";
 import { projectWorkspace } from "../../../project/scope/scope.js";
 import {
+  countStorageLifecycleFailures,
   recordStorageLifecycleOutcome,
   releaseStorageLifecycleLockHandle,
+  summarizeStorageLifecycleCleaners,
   tryAcquireStorageLifecycleLock,
 } from "../../../project/storage-lifecycle/storage-lifecycle.js";
 
@@ -139,10 +142,15 @@ export const storageCommand: CliCommand<StorageArgs> = {
           now,
         });
         renderLifecycleApply(context, result, false, policy.enabled);
+        const failures = countStorageLifecycleFailures(result);
+        const cleaners = summarizeStorageLifecycleCleaners(result.cleaners, {
+          lastRunAt: now.toISOString(),
+        });
         const recorded = await recordStorageLifecycleOutcome(workspace.projectRoot, {
           lastRunAt: now.toISOString(),
-          lastOutcome: result.failures.length > 0 ? "explicit-gc-with-failures" : "explicit-gc",
-          failures: result.failures.length,
+          lastOutcome: failures > 0 ? "explicit-gc-with-failures" : "explicit-gc",
+          failures,
+          ...(cleaners === undefined ? {} : { cleaners }),
         });
         if (!recorded) {
           context.io.writeError("trailstep: could not record storage lifecycle state.");
@@ -196,6 +204,7 @@ function renderLifecycleApply(
     dryRun ? "Would apply" : "Applied",
   );
   writeFailures(context, result.failures);
+  writeCleanerResults(context, result.cleaners, dryRun);
   if (enabled !== true) {
     context.io.writeLine(
       "Lifecycle is disabled. Configure storage.lifecycle.enabled=true to allow gc.",
@@ -224,6 +233,29 @@ function classifyStorageRefusal(error: unknown): CliUsageError | undefined {
   return new CliUsageError(error.message);
 }
 
+function writeCleanerResults(
+  context: CliCommandContext,
+  cleaners: StorageLifecycleApplyResult["cleaners"],
+  dryRun: boolean,
+): void {
+  for (const cleaner of cleaners ?? []) {
+    context.io.writeLine(
+      `[${cleaner.ref}] ${cleaner.outcome}: ${cleaner.actions.length} actions, ${cleaner.skipped.length} skipped, ${cleaner.failures.length} failures${cleaner.summary === undefined ? "" : ` (${cleaner.summary})`}`,
+    );
+    for (const action of cleaner.actions) {
+      context.io.writeLine(
+        `${dryRun ? "Would apply" : "Applied"} [${cleaner.ref}]: ${action.kind} ${action.target} (${action.reason})`,
+      );
+    }
+    for (const skip of cleaner.skipped) {
+      context.io.writeLine(`[${cleaner.ref}] Skipped: ${skip.target} (${skip.reason})`);
+    }
+    for (const failure of cleaner.failures) {
+      context.io.writeError(`Failed: [${cleaner.ref}] ${failure.target}: ${failure.message}`);
+    }
+  }
+}
+
 function writeStatus(context: CliCommandContext, status: StorageLifecycleStatus): void {
   context.io.writeLine(`Runs root: ${status.runsRoot}`);
   context.io.writeLine(`Lifecycle enabled: ${status.enabled ? "yes" : "no"}`);
@@ -242,6 +274,11 @@ function writeStatus(context: CliCommandContext, status: StorageLifecycleStatus)
   context.io.writeLine(
     `Pending actions: ${status.pendingActions}${breakdown.length ? ` (${breakdown})` : ""}`,
   );
+  for (const cleaner of status.cleaners ?? []) {
+    context.io.writeLine(
+      `[${cleaner.ref}] ${cleaner.outcome}: ${cleaner.actions.length} actions, ${cleaner.skipped.length} skipped, ${cleaner.failures.length} failures`,
+    );
+  }
 }
 
 function writeActions(

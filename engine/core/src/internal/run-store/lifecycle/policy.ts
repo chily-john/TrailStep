@@ -1,6 +1,7 @@
 import type { TrailStepStorageLifecycleConfig } from "../../../contracts/agents/agents.types.js";
 import {
   parseStorageLifecycleDurationDays,
+  type StorageCleanerMode,
   trailstepRootPath,
 } from "../../../contracts/trailstep/trailstep.js";
 import { errorMessage } from "../../../json/json.js";
@@ -10,6 +11,11 @@ import {
   isStorageArchivePath,
 } from "../artifacts/artifacts.js";
 import { listRunSummaries } from "../summaries/summaries.js";
+import {
+  executeStorageLifecycleCleaners,
+  resolveStorageCleanerEntries,
+  skippedDisabledCleanerResults,
+} from "./cleaner-envelope.js";
 import {
   applyMcpCursorDelete,
   applyMcpToolJsonDelete,
@@ -23,9 +29,12 @@ import {
   planReclaimActions,
   planSessionDeleteActions,
   planTmpActions,
+  type ResolvedStorageCleanerEntry,
   type StorageLifecycleAction,
   type StorageLifecycleActionKind,
   type StorageLifecycleApplyResult,
+  type StorageLifecycleCleanerInvoker,
+  type StorageLifecycleCleanerRunResult,
   type StorageLifecycleFailure,
   type StorageLifecyclePlanResult,
 } from "./cleanup/cleanup.js";
@@ -74,6 +83,7 @@ export interface StorageLifecyclePolicy extends StorageLifecycleRetentionPolicy 
   /** Resolved auto-sweep throttle in milliseconds; false disables throttling. */
   readonly throttleMs?: number | false;
   readonly workflows?: Readonly<Record<string, StorageLifecycleRetentionPolicy>>;
+  readonly cleaners?: readonly ResolvedStorageCleanerEntry[];
 }
 
 export interface StorageLifecycleStatus {
@@ -89,6 +99,8 @@ export interface StorageLifecycleStatus {
   readonly pendingActionBreakdown: Readonly<Partial<Record<StorageLifecycleActionKind, number>>>;
   /** Warnings for archive manifest entries skipped because they could not be read. */
   readonly warnings?: readonly string[];
+  /** Per-cleaner plan-mode results in declaration order; omitted when no cleaners are configured. */
+  readonly cleaners?: readonly StorageLifecycleCleanerRunResult[];
 }
 
 export interface StorageLifecycleOperationOptions {
@@ -98,6 +110,7 @@ export interface StorageLifecycleOperationOptions {
   readonly runsRoot?: string;
   readonly policy?: StorageLifecyclePolicy;
   readonly now?: Date;
+  readonly cleanerInvoker?: StorageLifecycleCleanerInvoker;
 }
 
 /**
@@ -133,6 +146,7 @@ export function resolveStorageLifecyclePolicy(
     raw?.throttle === undefined ? DEFAULT_THROTTLE : raw.throttle,
     DEFAULT_THROTTLE,
   );
+  const cleaners = resolveStorageCleanerEntries(raw?.cleaners);
   return {
     enabled: raw?.enabled ?? true,
     archiveAfterDays: resolveDurationDays(raw?.archiveAfter, DEFAULT_ARCHIVE_AFTER),
@@ -144,6 +158,7 @@ export function resolveStorageLifecyclePolicy(
     runOnEntries: raw?.runOn ?? DEFAULT_RUN_ON,
     throttleMs: throttleDays === false ? false : Math.round(throttleDays * DAY_MS),
     workflows,
+    ...(cleaners === undefined ? {} : { cleaners }),
   };
 }
 
@@ -185,6 +200,7 @@ interface EffectiveStorageLifecyclePolicy {
   readonly runOnEntries: readonly StorageLifecycleRunOn[];
   readonly throttleMs: number | false;
   readonly workflows: Readonly<Record<string, StorageLifecycleRetentionPolicy>>;
+  readonly cleaners?: readonly ResolvedStorageCleanerEntry[];
 }
 
 /**
@@ -207,6 +223,7 @@ function effectivePolicy(
     runOnEntries: policy?.runOnEntries ?? DEFAULT_RUN_ON,
     throttleMs: policy?.throttleMs ?? DEFAULT_THROTTLE_MS,
     workflows: policy?.workflows ?? {},
+    ...(policy?.cleaners === undefined ? {} : { cleaners: policy.cleaners }),
   };
 }
 
@@ -234,7 +251,7 @@ export async function readStorageLifecycleStatus(
     readArchiveManifests(context.runsRoot),
     listPinnedRunIds({ cwd: options.cwd, runsRoot: context.runsRoot }),
     countTmpInventory({ trailstepRoot: context.trailstepRoot }),
-    planStorageLifecycleDetailed(options),
+    planStorageLifecycleDetailed(options, "plan"),
   ]);
   const hotRuns = runSummaries.filter(
     (summary) =>
@@ -263,20 +280,60 @@ export async function readStorageLifecycleStatus(
     pendingActions: plan.actions.length,
     pendingActionBreakdown,
     ...(warnings.length === 0 ? {} : { warnings }),
+    ...(plan.cleaners === undefined ? {} : { cleaners: plan.cleaners }),
   };
 }
 
 export async function planStorageLifecycle(
   options: StorageLifecycleOperationOptions,
 ): Promise<StorageLifecycleAction[]> {
-  return [...(await planStorageLifecycleDetailed(options)).actions];
+  const policy = effectivePolicy(options.policy);
+  const context = resolveStorageContext(options);
+  const now = options.now ?? new Date();
+  const plan = await planBuiltInStorageLifecycle(options, policy, context, now);
+  return [...plan.actions];
+}
+
+interface StorageLifecyclePlanDetail extends StorageLifecyclePlanResult {
+  readonly cleaners?: readonly StorageLifecycleCleanerRunResult[];
 }
 
 async function planStorageLifecycleDetailed(
   options: StorageLifecycleOperationOptions,
-): Promise<StorageLifecyclePlanResult> {
+  mode: StorageCleanerMode,
+): Promise<StorageLifecyclePlanDetail> {
   const policy = effectivePolicy(options.policy);
   const context = resolveStorageContext(options);
+  const now = options.now ?? new Date();
+  const plan = await planBuiltInStorageLifecycle(options, policy, context, now);
+  const configured = policy.cleaners;
+  if (configured === undefined) {
+    return plan;
+  }
+  const cleaners = policy.enabled
+    ? await executeStorageLifecycleCleaners({
+        cleaners: configured,
+        mode,
+        projectRoot: context.projectRoot,
+        trailstepRoot: context.trailstepRoot,
+        runsRoot: context.runsRoot,
+        now,
+        ...(options.cleanerInvoker === undefined ? {} : { cleanerInvoker: options.cleanerInvoker }),
+      })
+    : skippedDisabledCleanerResults(configured, mode);
+  return {
+    actions: plan.actions,
+    warnings: dedupeWarnings([...plan.warnings, ...cleanerWarnings(cleaners)]),
+    cleaners,
+  };
+}
+
+async function planBuiltInStorageLifecycle(
+  options: StorageLifecycleOperationOptions,
+  policy: EffectiveStorageLifecyclePolicy,
+  context: ReturnType<typeof resolveStorageContext>,
+  now: Date,
+): Promise<StorageLifecyclePlanResult> {
   const runsRoot = context.runsRoot;
   const trailstepRoot = context.trailstepRoot;
   const archiveScan = await readArchiveManifests(runsRoot);
@@ -285,7 +342,6 @@ async function planStorageLifecycleDetailed(
     return { actions: [], warnings: dedupeWarnings(archiveWarnings) };
   }
 
-  const now = options.now ?? new Date();
   const summaries = await listRunSummaries({ cwd: options.cwd, runsRoot });
   const actions: StorageLifecycleAction[] = [];
   const warnings: string[] = [...archiveWarnings];
@@ -393,11 +449,20 @@ async function planStorageLifecycleDetailed(
 export async function applyStorageLifecycle(
   options: StorageLifecycleOperationOptions & { readonly dryRun?: boolean },
 ): Promise<StorageLifecycleApplyResult> {
-  const plan = await planStorageLifecycleDetailed(options);
+  const now = options.now ?? new Date();
   if (options.dryRun === true) {
-    return { planned: plan.actions, applied: [], failures: [], warnings: plan.warnings };
+    const plan = await planStorageLifecycleDetailed({ ...options, now }, "plan");
+    return {
+      planned: plan.actions,
+      applied: [],
+      failures: [],
+      warnings: plan.warnings,
+      ...(plan.cleaners === undefined ? {} : { cleaners: plan.cleaners }),
+    };
   }
+  const policy = effectivePolicy(options.policy);
   const context = resolveStorageContext(options);
+  const plan = await planBuiltInStorageLifecycle(options, policy, context, now);
   const applied: StorageLifecycleAction[] = [];
   const failures: StorageLifecycleFailure[] = [];
   for (const action of plan.actions) {
@@ -405,7 +470,7 @@ export async function applyStorageLifecycle(
       await applyStorageLifecycleAction(action, {
         runsRoot: context.runsRoot,
         trailstepRoot: context.trailstepRoot,
-        ...(options.now === undefined ? {} : { now: options.now }),
+        now,
       });
       applied.push(action);
     } catch (error) {
@@ -417,7 +482,30 @@ export async function applyStorageLifecycle(
       });
     }
   }
-  return { planned: plan.actions, applied, failures, warnings: plan.warnings };
+  const configured = policy.cleaners;
+  const cleaners =
+    configured === undefined
+      ? undefined
+      : policy.enabled
+        ? await executeStorageLifecycleCleaners({
+            cleaners: configured,
+            mode: "apply",
+            projectRoot: context.projectRoot,
+            trailstepRoot: context.trailstepRoot,
+            runsRoot: context.runsRoot,
+            now,
+            ...(options.cleanerInvoker === undefined
+              ? {}
+              : { cleanerInvoker: options.cleanerInvoker }),
+          })
+        : skippedDisabledCleanerResults(configured, "apply");
+  return {
+    planned: plan.actions,
+    applied,
+    failures,
+    warnings: dedupeWarnings([...plan.warnings, ...cleanerWarnings(cleaners ?? [])]),
+    ...(cleaners === undefined ? {} : { cleaners }),
+  };
 }
 
 async function applyStorageLifecycleAction(
@@ -500,6 +588,10 @@ function ageInDays(timestamp: string | undefined, now: Date): number | undefined
   }
   const time = Date.parse(timestamp);
   return Number.isFinite(time) ? (now.getTime() - time) / (24 * 60 * 60 * 1000) : undefined;
+}
+
+function cleanerWarnings(results: readonly StorageLifecycleCleanerRunResult[]): string[] {
+  return results.flatMap((result) => [...result.warnings]);
 }
 
 function dedupeWarnings(warnings: readonly string[]): string[] {

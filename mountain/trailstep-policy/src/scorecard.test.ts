@@ -285,8 +285,14 @@ describe("golden scorecard over engine/core/src", () => {
     // folding the invocation context types into step.types (deleting
     // run-continuation.types): production files 305 -> 306, edges 1384/827/557
     // -> 1407/845/562.
-    expect(first.files.production).toBe(306);
-    expect(first.edges.production).toEqual({ total: 1407, value: 845, type: 562 });
+    // Slice 1B (storage cleaner contracts, runName payload, cleaner envelope)
+    // adds the storage cleaner contract family, inventory and cleaner-envelope
+    // modules with their front-door/API re-exports: production files 306 ->
+    // 311, edges 1407/845/562 -> 1438/861/577; one new owner folder
+    // (contracts/trailstep/storage) and three colocated tests move owner
+    // folders 88 -> 89 and owner test children 115 -> 118.
+    expect(first.files.production).toBe(311);
+    expect(first.edges.production).toEqual({ total: 1438, value: 861, type: 577 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);
@@ -351,11 +357,11 @@ describe("golden scorecard over engine/core/src", () => {
     // head.test.ts and lifecycle-cycle.test.ts join the run-store folders:
     // owner test children 106 -> 111 while the two json band-root test children
     // leave that class, bandRoot test children 16 -> 14.
-    expect(first.metrics.folderWidth.owner.folders).toBe(88);
+    expect(first.metrics.folderWidth.owner.folders).toBe(89);
     expect(first.metrics.folderWidth.owner.max).toBe(8);
     expect(first.metrics.folderWidth.owner.maxFolder).toBe("engine/core/src/api");
     expect(first.metrics.folderWidth.owner.overGate).toEqual([]);
-    expect(first.metrics.folderWidth.owner.testChildren).toBe(115);
+    expect(first.metrics.folderWidth.owner.testChildren).toBe(118);
     expect(first.metrics.folderWidth.bandRoot.gate).toBe(12);
     expect(first.metrics.folderWidth.bandRoot.folders).toBe(11);
     expect(first.metrics.folderWidth.bandRoot.max).toBe(12);

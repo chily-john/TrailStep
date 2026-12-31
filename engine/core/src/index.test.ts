@@ -92,6 +92,43 @@ describe("@trailstep/core public API", () => {
     expectTypeOnly<PublicManagedProcessOutput>();
   });
 
+  it("exports storage cleaner parsers at the root and cleaner contract types on the authoring namespace", () => {
+    expect(core.STORAGE_CLEANER_PROTOCOL_VERSION).toBe(1);
+    expect(core.parseStorageCleanerRef("@mountain/flows#worktrees")).toEqual({
+      ok: true,
+      ref: "@mountain/flows#worktrees",
+    });
+    expect(core.parseStorageCleanerRef("/abs#clean").ok).toBe(false);
+    expect(
+      core.parseStorageCleanerReport({
+        schemaVersion: 1,
+        actions: [],
+        skipped: [],
+        failures: [],
+        warnings: [],
+      }).ok,
+    ).toBe(true);
+
+    type PublicCleanerConfig = import("./index.js").TrailStepStorageLifecycleCleanerConfig;
+    const cleanerConfig: PublicCleanerConfig = {
+      ref: "@mountain/flows#worktrees",
+      timeoutMs: 1000,
+    };
+    expect(cleanerConfig.ref).toBe("@mountain/flows#worktrees");
+
+    type PublicCleaner = authoring.StorageCleaner;
+    type PublicRequest = authoring.StorageCleanerRequest;
+    type PublicReport = authoring.StorageCleanerReport;
+    type PublicRunEntry = authoring.StorageCleanerRunEntry;
+    type PublicMode = authoring.StorageCleanerMode;
+    expectTypeOnly<PublicCleaner>();
+    expectTypeOnly<PublicRequest>();
+    expectTypeOnly<PublicReport>();
+    expectTypeOnly<PublicRunEntry>();
+    const mode: PublicMode = "plan";
+    expect(mode).toBe("plan");
+  });
+
   it("exports named types for exported functions and referenced public contracts", () => {
     type PublicStartAgentHeartbeatOptions = import("./index.js").StartAgentHeartbeatOptions;
     type PublicAgentStepRequestConfig = import("./index.js").AgentStepRequestConfig;

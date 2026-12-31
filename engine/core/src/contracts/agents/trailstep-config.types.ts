@@ -148,6 +148,15 @@ export interface TrailStepStorageLifecycleTmpConfig {
   readonly deleteAfter?: string | false;
 }
 
+export interface TrailStepStorageLifecycleCleanerConfig {
+  /** Layer-provided cleaner reference: `<package-or-relative-module>#<exportName>`. */
+  readonly ref: string;
+  /** Plain JSON options passed unchanged to the cleaner; arrays replace wholesale across scopes. */
+  readonly options?: Readonly<Record<string, unknown>>;
+  /** Per-cleaner timeout in milliseconds; positive integer at most 600000. */
+  readonly timeoutMs?: number;
+}
+
 export interface TrailStepStorageLifecycleConfig extends TrailStepStorageLifecycleRetentionConfig {
   readonly enabled?: boolean;
   readonly runOn?: readonly ("run" | "open" | "runs")[];
@@ -155,6 +164,8 @@ export interface TrailStepStorageLifecycleConfig extends TrailStepStorageLifecyc
   readonly throttle?: string | false;
   readonly tmp?: TrailStepStorageLifecycleTmpConfig;
   readonly workflows?: Readonly<Record<string, TrailStepStorageLifecycleRetentionConfig>>;
+  /** Explicit configured cleaners, applied in declaration order after built-ins. */
+  readonly cleaners?: readonly TrailStepStorageLifecycleCleanerConfig[];
 }
 
 export interface TrailStepStorageConfig {

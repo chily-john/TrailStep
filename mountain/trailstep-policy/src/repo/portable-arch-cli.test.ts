@@ -241,8 +241,11 @@ describe("portable architecture CLI entry", () => {
     // Feedback-loops coherence Slice 3 changes only repo-local scripts/
     // (smoke-surface/sandbox real-surface fixtures and managed cleanup), outside
     // the analyzed tree: files/edges stay 1364 / 4233.
-    expect(written.files.total).toBe(1364);
-    expect(written.edges.total).toBe(4233);
+    // Slice 1B (storage cleaner contracts, runName payload, cleaner envelope):
+    // files 1364 -> 1372 and edges 4233 -> 4288 (core production + tests and
+    // authoring test edges); trees stay 15 and strict violations stay 0.
+    expect(written.files.total).toBe(1372);
+    expect(written.edges.total).toBe(4288);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

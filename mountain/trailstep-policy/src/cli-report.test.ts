@@ -269,19 +269,19 @@ describe("real registry", () => {
       layer: "runtime",
       gate: "block",
       files: {
-        total: 455,
-        production: 310,
-        tests: 145,
+        total: 463,
+        production: 315,
+        tests: 148,
         components: 0,
       },
       edges: {
-        total: 1863,
+        total: 1913,
         production: {
-          total: 1411,
-          value: 845,
-          type: 566,
+          total: 1442,
+          value: 861,
+          type: 581,
         },
-        test: 452,
+        test: 471,
         component: {
           total: 0,
           value: 0,
@@ -333,13 +333,13 @@ describe("real registry", () => {
         components: 0,
       },
       edges: {
-        total: 13,
+        total: 18,
         production: {
           total: 3,
           value: 2,
           type: 1,
         },
-        test: 10,
+        test: 15,
         component: {
           total: 0,
           value: 0,
@@ -857,16 +857,24 @@ describe("real registry", () => {
     // Feedback-loops coherence Slice 3 changes only repo-local scripts/
     // (smoke-surface/sandbox real-surface fixtures and managed cleanup), which
     // are outside the analyzed tree: files/edges stay 1364 / 4233.
+    // Slice 1B (storage cleaner contracts, runName payload, cleaner envelope)
+    // grows core files 455 -> 463 (production 310 -> 315, tests 145 -> 148)
+    // and core edges 1863 -> 1913 (production 1411 -> 1442: value 845 -> 861,
+    // type 566 -> 581; test 452 -> 471), adds five authoring test edges
+    // (authoring test 10 -> 15, total 13 -> 18), and moves aggregate files
+    // 1364 -> 1372 (production 912 -> 917, tests 451 -> 454) and aggregate
+    // edges 4233 -> 4288 (production 3095 -> 3126: value 2068 -> 2084, type
+    // 1027 -> 1042; test 1135 -> 1159).
     expect(report.scorecard.files).toEqual({
-      total: 1364,
-      production: 912,
-      tests: 451,
+      total: 1372,
+      production: 917,
+      tests: 454,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4233,
-      production: { total: 3095, value: 2068, type: 1027 },
-      test: 1135,
+      total: 4288,
+      production: { total: 3126, value: 2084, type: 1042 },
+      test: 1159,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

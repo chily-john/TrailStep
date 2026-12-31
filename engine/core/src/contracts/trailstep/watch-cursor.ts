@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import { isPlainObject } from "../../json/json.js";
-import { trailstepMcpCursorDir } from "./storage-layout.js";
+import { trailstepMcpCursorDir } from "./storage/storage.js";
 
 /**
  * Local, gitignored per-run watch cursor record shape, parser and serializer.

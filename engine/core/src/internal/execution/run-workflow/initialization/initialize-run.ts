@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 
-import type { Event } from "../../../../contracts/events/events.types.js";
+import type { Event, WorkflowStartedPayload } from "../../../../contracts/events/events.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { coerceScalarStrings, normalizeShape } from "../../../authoring/shape/shape.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
@@ -34,9 +34,14 @@ export async function initializeRun<TOptions extends InitializeRunOptions>(
   if (existingRunDir) {
     const previousEvents = await readRunEvents(existingRunDir);
     const startedEvent = previousEvents.find((event) => event.type === "workflow.started");
+    const fallbackRunId = startedEvent?.runId ?? basename(existingRunDir);
+    const startedRunName = startedEvent?.payload.runName;
     return {
-      runId: startedEvent?.runId ?? basename(existingRunDir),
-      runName: startedEvent?.runId ?? basename(existingRunDir),
+      runId: fallbackRunId,
+      runName:
+        typeof startedRunName === "string" && startedRunName.length > 0
+          ? startedRunName
+          : fallbackRunId,
       runDir: existingRunDir,
       previousEvents,
     };
@@ -73,8 +78,9 @@ export async function initializeRun<TOptions extends InitializeRunOptions>(
         type: "workflow.started",
         payload: {
           input: stagedInput as PlainObject,
+          runName,
           ...(provenance === undefined ? {} : { provenance }),
-        },
+        } satisfies WorkflowStartedPayload,
       });
       return stagedEvent;
     },

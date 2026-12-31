@@ -10,15 +10,12 @@ import type {
   AgentHeartbeat,
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,
-  ManagedCommandRequest,
-  ManagedCommandResult,
   Result,
   RunWorkflowOptions,
   StartAgentHeartbeatOptions,
 } from "./api/execution.js";
 import {
   launchInteractiveAgentTarget as launchInteractiveAgentTargetInternal,
-  runManagedCommand as runManagedCommandInternal,
   runWorkflow as runWorkflowInternal,
   startAgentHeartbeat as startAgentHeartbeatInternal,
 } from "./api/execution.js";
@@ -29,6 +26,11 @@ import type {
   ResolvedCliCommandSpawnRequest,
 } from "./api/providers.js";
 import { resolveCliCommandForSpawn as resolveCliCommandForSpawnInternal } from "./api/providers.js";
+import type {
+  ManagedCommandRequest,
+  ManagedCommandResult,
+} from "./contracts/process/process.types.js";
+import { runManagedCommand as runManagedCommandInternal } from "./internal/execution/agents/agent-process/agent-process.js";
 
 type ProcessEnvironment = Readonly<Record<string, string | undefined>>;
 

@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -5,7 +6,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { tmpDir, withEnv } from "../../../../../../test/fixtures/isolated.test-support.js";
-import { runManagedCommand } from "../../../../../index.js";
+import { authoring } from "../../../../../index.js";
+import { liveChildCount } from "./live-children.js";
+
+const runManagedCommand = authoring.runManagedCommand;
 
 const node = process.execPath;
 
@@ -74,16 +78,20 @@ describe("runManagedCommand", () => {
       cwd,
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       exitCode: 0,
       signal: null,
       timedOut: false,
       aborted: false,
       stdout: "out\n",
       stderr: "err\n",
-      output: "out\nerr\n",
       truncated: false,
     });
+    // Combined output arrival order across two pipes is not deterministic.
+    expect(result.output).toContain("out\n");
+    expect(result.output).toContain("err\n");
+    expect(result.output).toHaveLength(8);
+    expect(liveChildCount()).toBe(0);
   });
 
   it("resolves a non-zero exit with its code instead of rejecting", async () => {
@@ -97,6 +105,7 @@ describe("runManagedCommand", () => {
     expect(result.signal).toBeNull();
     expect(result.timedOut).toBe(false);
     expect(result.aborted).toBe(false);
+    expect(liveChildCount()).toBe(0);
   });
 
   it("kills the child and grandchild process group on timeout", async () => {
@@ -116,6 +125,7 @@ describe("runManagedCommand", () => {
       grandchildPid = Number(await waitForFile(pidFile));
       expect(Number.isInteger(grandchildPid)).toBe(true);
       expect(await waitForPidGone(grandchildPid)).toBe(true);
+      expect(liveChildCount()).toBe(0);
     } finally {
       forceKillPid(grandchildPid);
     }
@@ -140,6 +150,7 @@ describe("runManagedCommand", () => {
       expect(result.aborted).toBe(true);
       expect(result.timedOut).toBe(false);
       expect(await waitForPidGone(grandchildPid)).toBe(true);
+      expect(liveChildCount()).toBe(0);
     } finally {
       forceKillPid(grandchildPid);
     }
@@ -160,6 +171,7 @@ describe("runManagedCommand", () => {
     expect(result.aborted).toBe(true);
     expect(result.timedOut).toBe(false);
     expect(existsSync(marker)).toBe(false);
+    expect(liveChildCount()).toBe(0);
   });
 
   it("keeps both head and tail when stdout and stderr overflow maxBuffer", async () => {
@@ -181,12 +193,63 @@ process.stdout.write(stdout, () => {
     expect(result.stdout.startsWith("HEAD-")).toBe(true);
     expect(result.stdout.endsWith("-TAIL")).toBe(true);
     expect(result.stdout).toContain("[truncated]");
-    expect(result.stdout.length).toBeLessThan(400);
+    expect(result.stdout.length).toBeLessThanOrEqual(200);
     expect(result.stderr.startsWith("ERRHEAD-")).toBe(true);
     expect(result.stderr.endsWith("-ERRTAIL")).toBe(true);
     expect(result.stderr).toContain("[truncated]");
+    expect(result.stderr.length).toBeLessThanOrEqual(200);
     expect(result.output).toContain("[truncated]");
-    expect(result.output.length).toBeLessThan(400);
+    expect(result.output.length).toBeLessThanOrEqual(200);
+    expect(liveChildCount()).toBe(0);
+  });
+
+  it("accounts for the truncation marker inside maxBuffer at 0, exact and limit+1", async () => {
+    const cwd = tmpDir("trailstep-managed-budget-");
+
+    const zero = await runManagedCommand({
+      argv: [node, "-e", 'process.stdout.write("abc"); process.stderr.write("de");'],
+      cwd,
+      maxBuffer: 0,
+    });
+    expect(zero.truncated).toBe(true);
+    expect(zero.stdout).toBe("");
+    expect(zero.stderr).toBe("");
+    expect(zero.output).toBe("");
+
+    const exactPayload = "E".repeat(32);
+    const exact = await runManagedCommand({
+      argv: [node, "-e", `process.stdout.write(${JSON.stringify(exactPayload)});`],
+      cwd,
+      maxBuffer: exactPayload.length,
+    });
+    expect(exact.truncated).toBe(false);
+    expect(exact.stdout).toBe(exactPayload);
+    expect(exact.stdout).toHaveLength(exactPayload.length);
+    expect(exact.output).toBe(exactPayload);
+
+    const overPayload = `HEAD-${"x".repeat(40)}-TAIL`;
+    const limit = overPayload.length - 1;
+    const over = await runManagedCommand({
+      argv: [node, "-e", `process.stdout.write(${JSON.stringify(overPayload)});`],
+      cwd,
+      maxBuffer: limit,
+    });
+    expect(over.truncated).toBe(true);
+    expect(over.stdout).toHaveLength(limit);
+    expect(over.stdout.startsWith("HEAD-")).toBe(true);
+    expect(over.stdout.endsWith("-TAIL")).toBe(true);
+    expect(over.stdout).toContain("[truncated]");
+    expect(over.output).toHaveLength(limit);
+
+    const small = await runManagedCommand({
+      argv: [node, "-e", `process.stdout.write(${JSON.stringify(overPayload)});`],
+      cwd,
+      maxBuffer: 10,
+    });
+    expect(small.truncated).toBe(true);
+    expect(small.stdout).toHaveLength(10);
+    expect(small.stdout).not.toContain("[truncated]");
+    expect(liveChildCount()).toBe(0);
   });
 
   it("runs in the requested cwd and overlays the ambient environment", async () => {
@@ -221,6 +284,32 @@ process.stdout.write(stdout, () => {
       overlay: "overlay-value",
       removed: null,
     });
+    expect(liveChildCount()).toBe(0);
+  });
+
+  it("cleans up abort listeners and live-child tracking after success and spawn failure", async () => {
+    const cwd = tmpDir("trailstep-managed-cleanup-");
+    const controller = new AbortController();
+
+    const success = await runManagedCommand({
+      argv: [node, "-e", "process.exit(0);"],
+      cwd,
+      signal: controller.signal,
+      timeoutMs: 60_000,
+    });
+    expect(success.exitCode).toBe(0);
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+    expect(liveChildCount()).toBe(0);
+
+    const failure = await runManagedCommand({
+      argv: ["/nonexistent/trailstep-managed-command-binary"],
+      cwd,
+      signal: controller.signal,
+      timeoutMs: 60_000,
+    }).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: "ENOENT" });
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
+    expect(liveChildCount()).toBe(0);
   });
 
   it("rejects a spawn failure with the OS error and rejects an empty argv", async () => {
@@ -233,5 +322,6 @@ process.stdout.write(stdout, () => {
       }),
     ).rejects.toMatchObject({ code: "ENOENT" });
     await expect(runManagedCommand({ argv: [], cwd })).rejects.toThrow(/non-empty argv/);
+    expect(liveChildCount()).toBe(0);
   });
 });

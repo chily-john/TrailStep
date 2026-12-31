@@ -274,9 +274,12 @@ describe("golden scorecard over engine/core/src", () => {
     // B3a managed process primitive adds `child-process/managed-command.ts`
     // and its door re-exports: production files 304 -> 305, edges
     // 1375/820/555 -> 1380/824/556 (four value, one type edge), plus two
-    // colocated test files (owner test children 111 -> 113).
+    // colocated test files (owner test children 111 -> 113). Moving
+    // runManagedCommand and its request/result contracts into the authoring
+    // namespace re-anchors edges 1380/824/556 -> 1384/826/558 (two value, two
+    // type edges).
     expect(first.files.production).toBe(305);
-    expect(first.edges.production).toEqual({ total: 1380, value: 824, type: 556 });
+    expect(first.edges.production).toEqual({ total: 1384, value: 826, type: 558 });
     expect(first.edges.component).toEqual({ total: 0, value: 0, type: 0 });
     expect(first.recordedImports).toEqual({ total: 0, asset: 0, component: 0 });
     expect(first.parseErrors).toBe(0);

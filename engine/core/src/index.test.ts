@@ -68,11 +68,12 @@ describe("@trailstep/core public API", () => {
     expect(publicRequest).toBe(request);
   });
 
-  it("exports runManagedCommand and its request/result contracts", () => {
-    expect(core.runManagedCommand).toBeTypeOf("function");
+  it("exposes runManagedCommand and its request/result contracts on the authoring namespace", () => {
+    expect(authoring.runManagedCommand).toBeTypeOf("function");
+    expect("runManagedCommand" in core).toBe(false);
 
-    type PublicManagedCommandRequest = import("./index.js").ManagedCommandRequest;
-    type PublicManagedCommandResult = import("./index.js").ManagedCommandResult;
+    type PublicManagedCommandRequest = authoring.ManagedCommandRequest;
+    type PublicManagedCommandResult = authoring.ManagedCommandResult;
     expectTypeOnly<PublicManagedCommandRequest>();
     expectTypeOnly<PublicManagedCommandResult>();
   });

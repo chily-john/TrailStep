@@ -158,13 +158,15 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // 300/1361/810/551.
 // Live-validation defect fixes add three json schema-example modules and the
 // bounded events head reader while moving the json guards/schema families into
-// owner folders: 300/1361/810/551 -> 304/1375/820/555, re-anchoring the
-// tolerance windows to the new measurement at their original widths.
+// owner folders: 300/1361/810/551 -> 304/1375/820/555.
+// B3a managed command primitive plus the move of runManagedCommand and its
+// request/result contracts into the authoring namespace re-anchor
+// 304/1375/820/555 -> 305/1384/826/558, keeping the tolerance widths.
 const GOLDEN = {
-  files: { expected: 304, delta: 5 },
-  edges: { expected: 1375, delta: 15 },
-  valueEdges: { expected: 820, delta: 10 },
-  typeEdges: { expected: 555, delta: 10 },
+  files: { expected: 305, delta: 5 },
+  edges: { expected: 1384, delta: 15 },
+  valueEdges: { expected: 826, delta: 10 },
+  typeEdges: { expected: 558, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -318,10 +320,10 @@ const GOLDEN = {
 // owner-folder moves, events head reader): 300/1361/810/551 ->
 // 304/1375/820/555.
 const MEASURED = {
-  files: 304,
-  edges: 1375,
-  valueEdges: 820,
-  typeEdges: 555,
+  files: 305,
+  edges: 1384,
+  valueEdges: 826,
+  typeEdges: 558,
 } as const;
 
 function expectWithin(

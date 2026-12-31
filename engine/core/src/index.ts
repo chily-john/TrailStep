@@ -11,7 +11,6 @@ import * as authoring from "./api/authoring.js";
 export {
   launchInteractiveAgentTarget,
   resolveCliCommandForSpawn,
-  runManagedCommand,
   runWorkflow,
   startAgentHeartbeat,
 } from "./ambient-env.js";
@@ -285,8 +284,6 @@ export type {
   LatestUnresolvedFailure,
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,
-  ManagedCommandRequest,
-  ManagedCommandResult,
   RequestCancellationOutcome,
   ResolveExecutionPolicyOptions,
   Result,

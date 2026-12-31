@@ -28,13 +28,19 @@ class BoundedText {
   private truncated = false;
   private total = 0;
   private readonly max: number;
+  private readonly marker: string;
   private readonly headBudget: number;
   private readonly tailBudget: number;
 
   constructor(max: number) {
     this.max = max;
-    this.headBudget = Math.floor(max / 2);
-    this.tailBudget = max - this.headBudget;
+    // The truncation marker counts against the budget; budgets at or below the
+    // marker length degrade to a bounded head slice without a marker, matching
+    // the flows command-output truncation behavior.
+    this.marker = max > TRUNCATION_MARKER.length ? TRUNCATION_MARKER : "";
+    const contentBudget = Math.max(0, max - this.marker.length);
+    this.headBudget = this.marker.length === 0 ? max : Math.floor(contentBudget / 2);
+    this.tailBudget = this.marker.length === 0 ? 0 : contentBudget - this.headBudget;
   }
 
   append(chunk: string): void {
@@ -63,7 +69,7 @@ class BoundedText {
     if (!this.truncated) {
       return this.head;
     }
-    return `${this.head}${TRUNCATION_MARKER}${this.tail}`;
+    return `${this.head}${this.marker}${this.tail}`;
   }
 
   get isTruncated(): boolean {

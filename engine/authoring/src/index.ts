@@ -44,6 +44,8 @@ export type DoPhase<
 export type Event<TPayload extends PlainObject = PlainObject> = authoring.Event<TPayload>;
 export type FailNode = authoring.FailNode;
 export type Failure = authoring.Failure;
+export type ManagedCommandRequest = authoring.ManagedCommandRequest;
+export type ManagedCommandResult = authoring.ManagedCommandResult;
 export type NotifyApi = authoring.NotifyApi;
 export type NotifyArtifact = authoring.NotifyArtifact;
 export type ParallelNode<TOutput extends PlainObject = PlainObject> =
@@ -208,6 +210,8 @@ export function fail(failure: Failure, options?: TerminalMessageOptions): FailNo
 export function document(content: string): Promise<Document> {
   return authoring.document(content);
 }
+export const runManagedCommand: (request: ManagedCommandRequest) => Promise<ManagedCommandResult> =
+  authoring.runManagedCommand;
 export function isAbsoluteDoneNode(value: unknown): value is AbsoluteDoneNode {
   return authoring.isAbsoluteDoneNode(value);
 }

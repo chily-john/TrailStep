@@ -6,6 +6,11 @@
  * `index.ts` names. No state, no logic (S-3).
  */
 
+export { runManagedCommand } from "../ambient-env.js";
+export type {
+  ManagedCommandRequest,
+  ManagedCommandResult,
+} from "../contracts/process/process.types.js";
 export type { JsonSchemaObject } from "../internal/authoring/authoring.js";
 export {
   absoluteDone,

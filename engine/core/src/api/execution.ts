@@ -11,8 +11,6 @@ export type {
   InteractiveProcessRequest,
   InteractiveProcessResult,
   InteractiveProcessRunner,
-  ManagedCommandRequest,
-  ManagedCommandResult,
   WorkingAgentProcessRequest,
   WorkingAgentProcessResult,
   WorkingAgentProcessRunner,
@@ -22,10 +20,7 @@ export type {
   LaunchInteractiveAgentTargetOptions,
   LaunchInteractiveAgentTargetResult,
 } from "../internal/execution/agents/agent-process/agent-process.js";
-export {
-  launchInteractiveAgentTarget,
-  runManagedCommand,
-} from "../internal/execution/agents/agent-process/agent-process.js";
+export { launchInteractiveAgentTarget } from "../internal/execution/agents/agent-process/agent-process.js";
 export {
   isTransientSpawnExitCode,
   isTransientWorkingAgentFailure,

@@ -20,8 +20,11 @@ import {
   isAbsoluteFailNode,
   isWorkflowInvocationNode,
   jsonSchema,
+  type ManagedCommandRequest,
+  type ManagedCommandResult,
   notify,
   type RunnableContinuationNode,
+  runManagedCommand,
   state,
   step,
   subPrompt,
@@ -195,6 +198,14 @@ const DEFERRED_FACADE_EXPORTS = [
 describe("@trailstep/authoring surface lock", () => {
   it("aliases defineWorkflow directly to the core authoring owner", () => {
     expect(defineWorkflow).toBe(coreAuthoring.defineWorkflow);
+  });
+
+  it("re-exports runManagedCommand and its contracts from the core authoring namespace", () => {
+    expect(runManagedCommand).toBe(coreAuthoring.runManagedCommand);
+    const request = null as unknown as ManagedCommandRequest;
+    const result = null as unknown as ManagedCommandResult;
+    expect(request).toBeNull();
+    expect(result).toBeNull();
   });
 
   it(

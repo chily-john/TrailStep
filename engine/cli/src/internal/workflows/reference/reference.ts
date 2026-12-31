@@ -24,8 +24,69 @@ export function resolveLocalWorkflowSourceRef(source: string, cwd: string): stri
 }
 export type {
   BundleWorkflowReference,
+  PipeWorkflowReference,
+  SavedFlowWorkflowReference,
   WorkflowReference,
 } from "./workflow-reference.types.js";
+
+export const SAVED_FLOW_REF_PREFIX = "flow://";
+export const PIPE_REF_PREFIX = "pipe://";
+export const PIPE_REF_MAX_SEGMENTS = 64;
+const PIPE_REF_MAX_SEGMENT_LENGTH = 2048;
+
+export type ParsedPipeReference =
+  | { readonly ok: true; readonly refs: readonly string[] }
+  | { readonly ok: false; readonly reason: string };
+
+/** Canonical `pipe://<base64url>` ref for already-trimmed workflow ref segments. */
+export function encodePipeReference(refs: readonly string[]): string {
+  const payload = Buffer.from(JSON.stringify([...refs]), "utf8").toString("base64url");
+  return `${PIPE_REF_PREFIX}${payload}`;
+}
+
+/**
+ * Decodes and validates a `pipe://<base64url>` ref. The payload must be a
+ * canonical base64url encoding of a bounded JSON array of non-empty trimmed
+ * workflow ref strings.
+ */
+export function parsePipeReference(raw: string): ParsedPipeReference {
+  if (!raw.startsWith(PIPE_REF_PREFIX)) {
+    return { ok: false, reason: "missing_pipe_prefix" };
+  }
+  const payload = raw.slice(PIPE_REF_PREFIX.length);
+  if (payload.length === 0 || !/^[A-Za-z0-9_-]+$/u.test(payload)) {
+    return { ok: false, reason: "malformed_pipe_ref" };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as unknown;
+  } catch {
+    return { ok: false, reason: "invalid_json_payload" };
+  }
+  if (!Array.isArray(parsed)) {
+    return { ok: false, reason: "invalid_pipe_payload" };
+  }
+  if (parsed.length === 0 || parsed.length > PIPE_REF_MAX_SEGMENTS) {
+    return { ok: false, reason: "invalid_pipe_segment_count" };
+  }
+
+  const segments: string[] = [];
+  for (const value of parsed) {
+    if (typeof value !== "string") {
+      return { ok: false, reason: "invalid_pipe_segment" };
+    }
+    const trimmed = value.trim();
+    if (trimmed.length === 0 || trimmed.length > PIPE_REF_MAX_SEGMENT_LENGTH) {
+      return { ok: false, reason: "invalid_pipe_segment" };
+    }
+    segments.push(trimmed);
+  }
+  if (encodePipeReference(segments) !== raw) {
+    return { ok: false, reason: "non_canonical_pipe_ref" };
+  }
+  return { ok: true, refs: segments };
+}
 
 export function parseWorkflowId(workflowId: string): WorkflowReference {
   const bundleRef = parseBundleWorkflowId(workflowId);

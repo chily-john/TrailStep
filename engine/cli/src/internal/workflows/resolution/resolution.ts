@@ -1,17 +1,13 @@
 import { isAbsolute, resolve } from "node:path";
 
-import {
-  type authoring,
-  isDirectWorkflowFileReference,
-  lookupRegisteredWorkflowTarget,
-} from "@trailstep/core";
+import { isDirectWorkflowFileReference, lookupRegisteredWorkflowTarget } from "@trailstep/core";
 import { CliCommandError, CliUsageError } from "../../command-contract/command-contract.js";
 import { packageInstallRootForMetadata } from "../../packages/installer/installer.js";
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
 import { GLOBAL_REGISTRY_SCOPES, PROJECT_REGISTRY_SCOPES } from "../../project/scope/scope.js";
 import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows, resolveInstalledPackageManifest } from "../discovery/discovery.js";
-import type { BundleWorkflowReference, WorkflowReference } from "../reference/reference.js";
+import type { BundleWorkflowReference } from "../reference/reference.js";
 import { parseBundleWorkflowId, parseWorkflowId } from "../reference/reference.js";
 import {
   findRegisteredWorkflowEntryInScopes,
@@ -26,11 +22,16 @@ import {
 } from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
-
-type Workflow<
-  TInput extends Record<string, unknown> = Record<string, unknown>,
-  TOutput extends Record<string, unknown> = Record<string, unknown>,
-> = authoring.Workflow<TInput, TOutput>;
+import type {
+  ResolvedWorkflowReference,
+  ResolveWorkflowReferenceOptions,
+} from "./resolution-types.js";
+import {
+  isPipeReference,
+  isSavedFlowReference,
+  resolvePipeReference,
+  resolveSavedFlowReference,
+} from "./saved-flow-resolver.js";
 
 export type { BundleWorkflowSpecifier } from "./bundle-resolver.js";
 export {
@@ -42,6 +43,11 @@ export {
 } from "./bundle-resolver.js";
 export { loadDirectWorkflowExports } from "./direct-file-resolver.js";
 export { WorkflowResolutionError } from "./resolution-error.js";
+export type {
+  ResolvedWorkflow,
+  ResolvedWorkflowReference,
+  ResolveWorkflowReferenceOptions,
+} from "./resolution-types.js";
 
 /**
  * Composes a `package-or-path#exportName` target ref. An existing `#export` on
@@ -54,27 +60,6 @@ export function composeWorkflowRef(source: string, exportName: string): string {
   return `${base}#${exportName}`;
 }
 
-export interface ResolveWorkflowReferenceOptions {
-  /** Invocation directory used ONLY for relative direct-file/bundle arguments. */
-  readonly cwd: string;
-  /** Explicit project root used to read config, the registry, discovery and packages. */
-  readonly projectRoot: string;
-  /** Explicit resolved user home root used for global config/registry/packages. */
-  readonly homeDir: string;
-  /**
-   * Package resolution root override (for example a registered package's
-   * install root). Defaults to the explicit project root.
-   */
-  readonly packageRoot?: string;
-}
-
-export interface ResolvedWorkflowReference {
-  readonly id: string;
-  readonly workflow: Workflow;
-  readonly workflowRef: WorkflowReference;
-  readonly notFoundMessage?: string;
-}
-
 function readExportName(rawRef: string): string | undefined {
   const hashIndex = rawRef.lastIndexOf("#");
   return hashIndex === -1 ? undefined : rawRef.slice(hashIndex + 1);
@@ -84,14 +69,40 @@ export async function resolveWorkflowReference(
   rawRef: string,
   options: ResolveWorkflowReferenceOptions,
 ): Promise<ResolvedWorkflowReference | undefined> {
-  return resolveWorkflowReferenceInternal(rawRef, options, new Set());
+  return resolveWorkflowReferenceInternal(rawRef, options, new Set(), []);
 }
 
 async function resolveWorkflowReferenceInternal(
   rawRef: string,
   options: ResolveWorkflowReferenceOptions,
   resolvingRefs: Set<string>,
+  savedFlowStack: readonly string[],
 ): Promise<ResolvedWorkflowReference | undefined> {
+  if (isSavedFlowReference(rawRef) || isPipeReference(rawRef)) {
+    const resolveNested = (
+      ref: string,
+      nestedOptions: ResolveWorkflowReferenceOptions,
+      stack: readonly string[],
+    ): Promise<ResolvedWorkflowReference | undefined> =>
+      resolveWorkflowReferenceInternal(ref, nestedOptions, resolvingRefs, stack);
+    if (isPipeReference(rawRef)) {
+      return resolvePipeReference(
+        rawRef,
+        options,
+        savedFlowStack,
+        resolveNested,
+        suggestWorkflowReferences,
+      );
+    }
+    return resolveSavedFlowReference(
+      rawRef,
+      options,
+      savedFlowStack,
+      resolveNested,
+      suggestWorkflowReferences,
+    );
+  }
+
   if (isDirectWorkflowFileReference(rawRef)) {
     const bundleRef = parseDirectLookingBundleWorkflowId(rawRef);
     if (
@@ -124,6 +135,7 @@ async function resolveWorkflowReferenceInternal(
     rawRef,
     options,
     resolvingRefs,
+    savedFlowStack,
   );
   if (registeredWorkflow) {
     return registeredWorkflow;
@@ -328,6 +340,7 @@ async function resolveRegisteredWorkflowReference(
   rawRef: string,
   options: ResolveWorkflowReferenceOptions,
   resolvingRefs: Set<string>,
+  savedFlowStack: readonly string[],
 ): Promise<ResolvedWorkflowReference | undefined> {
   if (rawRef.includes(":") || rawRef.includes("#")) {
     return undefined;
@@ -371,7 +384,7 @@ async function resolveRegisteredWorkflowReference(
     ...(packageMetadata === undefined ? {} : { packageMetadata }),
   };
 
-  return resolveRegistryTarget(lookup.canonicalRef, match, options, resolvingRefs);
+  return resolveRegistryTarget(lookup.canonicalRef, match, options, resolvingRefs, savedFlowStack);
 }
 
 interface RegistryTargetMatch {
@@ -401,6 +414,7 @@ async function resolveRegistryTarget(
   match: RegistryTargetMatch,
   options: ResolveWorkflowReferenceOptions,
   resolvingRefs: Set<string>,
+  savedFlowStack: readonly string[],
 ): Promise<ResolvedWorkflowReference> {
   if (resolvingRefs.has(requestedRef)) {
     throw new WorkflowResolutionError(
@@ -414,6 +428,7 @@ async function resolveRegistryTarget(
     match.targetRef,
     targetOptions,
     resolvingRefs,
+    savedFlowStack,
   );
   resolvingRefs.delete(requestedRef);
 

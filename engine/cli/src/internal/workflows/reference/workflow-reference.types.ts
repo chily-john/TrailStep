@@ -1,7 +1,9 @@
 export type WorkflowReference =
   | LegacyPackageWorkflowReference
   | BundleWorkflowReference
-  | DirectWorkflowReference;
+  | DirectWorkflowReference
+  | SavedFlowWorkflowReference
+  | PipeWorkflowReference;
 
 interface LegacyPackageWorkflowReference {
   readonly kind: "legacy-package-export";
@@ -20,4 +22,16 @@ interface DirectWorkflowReference {
   readonly kind: "direct-file";
   readonly packageName: string;
   readonly exportName: string;
+}
+
+export interface SavedFlowWorkflowReference {
+  readonly kind: "saved-flow";
+  readonly name: string;
+  readonly exportName: string;
+}
+
+export interface PipeWorkflowReference {
+  readonly kind: "pipe";
+  readonly refs: readonly string[];
+  readonly exportName: "pipe";
 }

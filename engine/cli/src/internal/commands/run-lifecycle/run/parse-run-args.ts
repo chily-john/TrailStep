@@ -70,7 +70,7 @@ export function parseRunArgs(rest: readonly string[]): ParsedRunOptions | undefi
     : parsed;
 }
 
-function parseSetAssignment(assignment: string): InputOverride {
+export function parseSetAssignment(assignment: string): InputOverride {
   const equalsIndex = assignment.indexOf("=");
   if (equalsIndex <= 0) {
     throw new CliUsageError("Expected --set value in path=value form.");

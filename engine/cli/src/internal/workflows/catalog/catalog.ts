@@ -1,7 +1,13 @@
-import { type authoring, isPlainObject, normalizeWorkflowTags } from "@trailstep/core";
+import {
+  type authoring,
+  isPlainObject,
+  normalizeWorkflowTags,
+  schemaExampleForSchema,
+} from "@trailstep/core";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
 import { inputTemplateForWorkflow, workflowInputValidator } from "../../commands/input/input.js";
+import { SAVED_FLOW_REF_PREFIX } from "../reference/reference.js";
 import {
   listRegisteredWorkflowEntries,
   type RegisteredWorkflowEntry,
@@ -13,6 +19,11 @@ import {
   WorkflowResolutionError,
   workflowNotFoundCommandError,
 } from "../resolution/resolution.js";
+import {
+  assertNoSavedFlowCycles,
+  listSavedFlows,
+  type SavedFlowStoreEntry,
+} from "../saved-flows/saved-flows.js";
 
 type Workflow = authoring.Workflow<Record<string, unknown>, Record<string, unknown>>;
 
@@ -127,8 +138,13 @@ function deriveInputMetadata(workflow: Workflow): InputMetadata {
   if (validator === undefined) {
     return { hasInputs: false };
   }
+  return inputMetadataFromSchema(validator.jsonSchema, inputTemplateForWorkflow(workflow));
+}
 
-  const jsonSchema = validator.jsonSchema;
+function inputMetadataFromSchema(
+  jsonSchema: Readonly<Record<string, unknown>>,
+  exampleInput: Record<string, unknown>,
+): InputMetadata {
   const properties = isPlainObject(jsonSchema.properties) ? jsonSchema.properties : undefined;
   if (properties === undefined || Object.keys(properties).length === 0) {
     return { hasInputs: false };
@@ -141,14 +157,23 @@ function deriveInputMetadata(workflow: Workflow): InputMetadata {
     hasInputs: true,
     requiredInputs: required,
     inputSchema: jsonSchema,
-    exampleInput: inputTemplateForWorkflow(workflow),
+    exampleInput,
   };
+}
+
+function deriveSavedInputMetadata(descriptor: SavedFlowStoreEntry["descriptor"]): InputMetadata {
+  if (descriptor.inputSchema === undefined) {
+    return { hasInputs: false };
+  }
+  const template = schemaExampleForSchema(descriptor.inputSchema) ?? {};
+  return inputMetadataFromSchema(descriptor.inputSchema, template);
 }
 
 function buildWorkflowEntry(
   ref: string,
   workflow: Workflow,
   detail: WorkflowListDetail,
+  displayName?: string,
 ): WorkflowListEntry {
   const description = typeof workflow.description === "string" ? workflow.description : "";
   const tags = normalizeWorkflowTags(workflow.tags);
@@ -165,7 +190,7 @@ function buildWorkflowEntry(
     exampleInput?: Record<string, unknown>;
   } = {
     ref,
-    name: workflow.id,
+    name: displayName ?? workflow.id,
     description,
     ...(tags.length > 0 ? { tags } : {}),
     hasInputs: input.hasInputs,
@@ -180,6 +205,47 @@ function buildWorkflowEntry(
   }
 
   return entry;
+}
+
+function buildSavedFlowEntry(
+  entry: SavedFlowStoreEntry,
+  detail: WorkflowListDetail,
+): WorkflowListEntry {
+  const input = deriveSavedInputMetadata(entry.descriptor);
+  const built: {
+    ref: string;
+    name: string;
+    description: string;
+    hasInputs: boolean;
+    requiredInputs?: readonly string[];
+    inputSchema?: Readonly<Record<string, unknown>>;
+    exampleInput?: Record<string, unknown>;
+  } = {
+    ref: `${SAVED_FLOW_REF_PREFIX}${entry.name}`,
+    name: entry.name,
+    description: entry.descriptor.description,
+    hasInputs: input.hasInputs,
+  };
+  if (input.hasInputs) {
+    built.requiredInputs = input.requiredInputs;
+    if (detail === "full") {
+      built.inputSchema = input.inputSchema;
+      built.exampleInput = input.exampleInput;
+    }
+  }
+  return built;
+}
+
+async function savedFlowCatalogEntries(
+  projectRoot: string,
+  detail: WorkflowListDetail,
+): Promise<readonly WorkflowListEntry[]> {
+  const entries = await listSavedFlows(projectRoot);
+  if (entries.length === 0) {
+    return [];
+  }
+  assertNoSavedFlowCycles(new Map(entries.map((entry) => [entry.name, entry.descriptor] as const)));
+  return entries.map((entry) => buildSavedFlowEntry(entry, detail));
 }
 
 function parseDetail(raw: string | undefined): WorkflowListDetail {
@@ -326,6 +392,13 @@ export async function listWorkflowCatalog(
     }
   }
 
+  for (const entry of await savedFlowCatalogEntries(options.projectRoot, detail)) {
+    if (matchesQuery(entry, queryTokens) && matchesTag(entry, tag)) {
+      matching.push(entry);
+    }
+  }
+  matching.sort((left, right) => compareRefs(left.ref, right.ref));
+
   const workflows = matching.slice(offset, offset + limit);
   const nextOffset = offset + workflows.length;
   const nextCursor = nextOffset < matching.length ? encodeCursor(nextOffset) : null;
@@ -353,5 +426,7 @@ export async function describeWorkflow(
   if (resolved === undefined) {
     throw await workflowNotFoundCommandError(options.ref, resolveOptions);
   }
-  return buildWorkflowEntry(resolved.id, resolved.workflow, "full");
+  const displayName =
+    resolved.workflowRef.kind === "saved-flow" ? resolved.workflowRef.name : undefined;
+  return buildWorkflowEntry(resolved.id, resolved.workflow, "full", displayName);
 }

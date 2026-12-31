@@ -13,6 +13,7 @@ import {
 import { join, resolve, sep } from "node:path";
 
 import {
+  assertNoSavedFlowCycles,
   assertSafeSavedFlowName,
   parseSavedFlowDescriptor,
   validateSavedFlowDescriptor,
@@ -74,6 +75,22 @@ export async function listSavedFlows(projectRoot: string): Promise<readonly Save
   }
 
   return entries.sort((left, right) => compareText(left.name, right.name));
+}
+
+/**
+ * Validates that adding a (possibly proposed) saved flow to the project store
+ * keeps the static saved-flow reference graph acyclic, including self and
+ * multi-node cycles that pass through the proposed name.
+ */
+export async function assertSavedFlowSaveCycleFree(
+  projectRoot: string,
+  name: string,
+  descriptor: SavedFlowDescriptor,
+): Promise<void> {
+  const entries = await listSavedFlows(projectRoot);
+  const descriptors = new Map(entries.map((entry) => [entry.name, entry.descriptor] as const));
+  descriptors.set(name, descriptor);
+  assertNoSavedFlowCycles(descriptors);
 }
 
 export async function loadSavedFlow(

@@ -356,19 +356,19 @@ describe("real registry", () => {
       layer: "products",
       gate: "block",
       files: {
-        total: 336,
-        production: 229,
-        tests: 107,
+        total: 346,
+        production: 236,
+        tests: 110,
         components: 0,
       },
       edges: {
-        total: 996,
+        total: 1043,
         production: {
-          total: 737,
-          value: 541,
-          type: 196,
+          total: 772,
+          value: 568,
+          type: 204,
         },
-        test: 259,
+        test: 271,
         component: {
           total: 0,
           value: 0,
@@ -827,16 +827,24 @@ describe("real registry", () => {
     // test 244 -> 259). Aggregate files 1337 -> 1350 (production 896 -> 903,
     // tests 440 -> 446) and edges 4133 -> 4168 (production 3027 -> 3047:
     // value 2011 -> 2028, type 1016 -> 1019; test 1103 -> 1118).
+    // Slice 2 (resolver/catalog/MCP integration + pipe/--save CLI) adds saved-
+    // flow resolver/type modules, the shared run-execution seam, the pipe
+    // command folder, the continue machine-envelope helper, and their tests:
+    // cli files 336 -> 346 (production 229 -> 236, tests 107 -> 110) and edges
+    // 996 -> 1043 (production 737 -> 772: value 541 -> 568, type 196 -> 204;
+    // test 259 -> 271). Aggregate files 1350 -> 1360 (production 903 -> 910,
+    // tests 446 -> 449) and edges 4168 -> 4215 (production 3047 -> 3082:
+    // value 2028 -> 2055, type 1019 -> 1027; test 1118 -> 1130).
     expect(report.scorecard.files).toEqual({
-      total: 1350,
-      production: 903,
-      tests: 446,
+      total: 1360,
+      production: 910,
+      tests: 449,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4168,
-      production: { total: 3047, value: 2028, type: 1019 },
-      test: 1118,
+      total: 4215,
+      production: { total: 3082, value: 2055, type: 1027 },
+      test: 1130,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

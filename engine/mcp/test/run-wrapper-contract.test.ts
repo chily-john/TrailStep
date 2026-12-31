@@ -166,6 +166,62 @@ export default {
     }
   }, 30_000);
 
+  it("runs a saved project flow through the real CLI", async () => {
+    const projectDir = tmpProject("mcp-run-saved-flow-");
+    const stagePath = writeWorkflow(
+      projectDir,
+      "stage.mjs",
+      `import { authoring } from '${coreDistUrl}';
+const { done, jsonSchema, step } = authoring;
+export default {
+  id: 'stage',
+  input: jsonSchema({
+    type: 'object',
+    properties: { scope: { type: 'string' } },
+    required: ['scope'],
+    additionalProperties: false,
+  }),
+  start: (input) => step({ id: 'stage-work' }).do((stepInput) => done(stepInput))(input),
+};`,
+    );
+    mkdirSync(path.join(projectDir, ".mountain", "flows"), { recursive: true });
+    writeFileSync(
+      path.join(projectDir, ".mountain", "flows", "saved-run.json"),
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          description: "Saved run flow",
+          inputSchema: {
+            type: "object",
+            properties: { scope: { type: "string" } },
+            required: ["scope"],
+            additionalProperties: false,
+          },
+          steps: [{ id: "stage", use: stagePath }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    const client = await connectedClient(projectDir);
+    try {
+      const call = await client.callTool({
+        name: "trst_run_workflow",
+        arguments: { workflow: "flow://saved-run", input: { scope: "review docs" } },
+      });
+      expect(call.isError).not.toBe(true);
+      const payload = JSON.parse(firstText(call)) as {
+        runId: string;
+        status: string;
+        workflow: string;
+      };
+      expect(payload).toMatchObject({ status: "started", workflow: "flow://saved-run" });
+    } finally {
+      await client.close();
+    }
+  });
+
   it("maps an unknown workflow ref to workflow_not_found with suggestions", async () => {
     const projectDir = tmpProject("mcp-run-unknown-");
     writeWorkflow(

@@ -1,5 +1,6 @@
 import { authoring, isPlainObject } from "@trailstep/core";
 
+import { CliCommandError } from "../../command-contract/command-contract.js";
 import { validateMapping } from "./mapping.js";
 import {
   SAVED_FLOW_MAX_DESCRIPTION_LENGTH,
@@ -254,6 +255,58 @@ export function validateSavedFlowDescriptor(
     steps,
     ...(output === undefined ? {} : { output }),
   };
+}
+
+/**
+ * Static cycle detection over saved-flow descriptors: a saved flow whose steps
+ * reference `flow://<name>` edges must not form a self or multi-node cycle.
+ * Only descriptor files are consulted (never package/direct workflow refs), so
+ * catalog listing remains cheap and deterministic. Missing targets are not
+ * cycles; resolution reports them when the flow is actually resolved.
+ */
+export function assertNoSavedFlowCycles(
+  descriptors: ReadonlyMap<string, SavedFlowDescriptor>,
+): void {
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const stack: string[] = [];
+
+  const visit = (name: string): void => {
+    if (visited.has(name)) {
+      return;
+    }
+    if (visiting.has(name)) {
+      const start = stack.indexOf(name);
+      const cycle = [...stack.slice(start), name];
+      throw new CliCommandError(
+        "saved_flow_cycle",
+        `Saved flow cycle detected: ${cycle.join(" -> ")}.`,
+        { details: { cycle } },
+      );
+    }
+    visiting.add(name);
+    stack.push(name);
+    const descriptor = descriptors.get(name);
+    if (descriptor !== undefined) {
+      for (const step of descriptor.steps) {
+        if (!step.use.startsWith("flow://")) {
+          continue;
+        }
+        const child = step.use.slice("flow://".length);
+        if (!SAVED_FLOW_NAME_PATTERN.test(child) || !descriptors.has(child)) {
+          continue;
+        }
+        visit(child);
+      }
+    }
+    stack.pop();
+    visiting.delete(name);
+    visited.add(name);
+  };
+
+  for (const name of [...descriptors.keys()].sort()) {
+    visit(name);
+  }
 }
 
 function cloneJsonObject(value: Record<string, unknown>): Record<string, unknown> {

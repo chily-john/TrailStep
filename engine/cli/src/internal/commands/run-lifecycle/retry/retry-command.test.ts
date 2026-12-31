@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { main } from "../../../../index.js";
 import { tmpProject } from "../../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../../test-support/project-root-fixture.js";
+import { CliCommandError } from "../../../command-contract/command-contract.js";
+import { retryCommand } from "./retry-command.js";
 
 const TEST_ROOT = tmpProject("trailstep-retry-command-tests-");
 
@@ -543,5 +545,168 @@ describe("retry command", () => {
     expect(types.at(-1)).toBe("branch.statusChanged");
     expect(events.at(-1)?.payload).toMatchObject({ status: "waiting" });
     expect(errors.join("\n")).toBe("");
+  });
+});
+
+async function writeCompositionRetryProject(
+  cwd: string,
+  options: { readonly failing: boolean },
+): Promise<void> {
+  await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await mkdir(join(cwd, "workflows"), { recursive: true });
+  await markProjectRoot(cwd);
+  await writeFile(
+    join(cwd, "workflows", "stage1.mjs"),
+    `import { authoring } from '@trailstep/core';
+const { defineWorkflow, done, step } = authoring;
+export default defineWorkflow({
+  id: 'stage-one',
+  start: () => step({ id: 'stage-one-work' }).do(() => done({ value: 1 }))(),
+});`,
+    "utf8",
+  );
+  await writeFile(
+    join(cwd, "workflows", "stage2.mjs"),
+    `import { access } from 'node:fs/promises';
+import { authoring } from '@trailstep/core';
+const { defineWorkflow, done, step } = authoring;
+export default defineWorkflow({
+  id: 'stage-two',
+  start: () => step({ id: 'stage-two-work' }).do(async () => {
+    let fixed = true;
+    try {
+      await access(${JSON.stringify(join(cwd, "fixed.txt"))});
+    } catch {
+      fixed = false;
+    }
+    if (!fixed) {
+      throw new Error('stage two unavailable');
+    }
+    return done({ value: 2 });
+  })(),
+});`,
+    "utf8",
+  );
+  if (!options.failing) {
+    await writeFile(join(cwd, "fixed.txt"), "fixed\n", "utf8");
+  }
+  await mkdir(join(cwd, ".mountain", "flows"), { recursive: true });
+  await writeFile(
+    join(cwd, ".mountain", "flows", "composed.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      description: "Composed retry flow",
+      steps: [
+        { id: "stage1", use: "./workflows/stage1.mjs" },
+        { id: "stage2", use: "./workflows/stage2.mjs" },
+      ],
+    }),
+    "utf8",
+  );
+}
+
+describe("retry composition failure preservation", () => {
+  it("preserves typed composition_stage_failed details and human stderr with empty stdout", async ({
+    task,
+  }) => {
+    const cwd = join(TEST_ROOT, `${task.id}-composition-failure`);
+    await writeCompositionRetryProject(cwd, { failing: true });
+    const runIoLines: string[] = [];
+    const runIoErrors: string[] = [];
+    const initial = await main({
+      argv: ["flow://composed", "comp-run", "--input", "{}"],
+      cwd,
+      homeDir: join(cwd, "home"),
+      env: { NODE_ENV: "test" },
+      io: {
+        writeLine: (line) => runIoLines.push(line),
+        writeError: (line) => runIoErrors.push(line),
+      },
+    });
+    expect(initial).toBe(1);
+
+    const directLines: string[] = [];
+    let directError: unknown;
+    try {
+      await retryCommand.run(
+        {
+          mode: "explicit",
+          workflowId: "flow://composed",
+          workflowRunName: "comp-run",
+          filter: { mode: "default" },
+          fresh: false,
+        },
+        {
+          cwd,
+          homeDir: join(cwd, "home"),
+          env: { NODE_ENV: "test" },
+          io: { writeLine: (line) => directLines.push(line), writeError: () => undefined },
+        },
+      );
+    } catch (error) {
+      directError = error;
+    }
+    expect(directError).toBeInstanceOf(CliCommandError);
+    const typed = directError as CliCommandError;
+    expect(typed.code).toBe("composition_stage_failed");
+    expect(typed.message).toContain("flow://composed");
+    expect(typed.message).toContain("stage2");
+    expect(typed.message).toContain("./workflows/stage2.mjs");
+    expect(typed.message).toContain("stage two unavailable");
+    expect(typed.details).toMatchObject({
+      composition: "flow://composed",
+      stepId: "stage2",
+      ref: "./workflows/stage2.mjs",
+      failure: {
+        code: expect.any(String),
+        message: expect.stringContaining("stage two unavailable"),
+      },
+    });
+    expect(directLines).toEqual([]);
+
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const humanExit = await main({
+      argv: ["retry", "flow://composed", "comp-run"],
+      cwd,
+      homeDir: join(cwd, "home"),
+      env: { NODE_ENV: "test" },
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+    expect(humanExit).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("Composition flow://composed stage stage2");
+    expect(errors[0]).toContain("./workflows/stage2.mjs");
+    expect(errors[0]).toContain("stage two unavailable");
+  });
+
+  it("leaves a successful composition retry unaffected", async ({ task }) => {
+    const cwd = join(TEST_ROOT, `${task.id}-composition-success`);
+    await writeCompositionRetryProject(cwd, { failing: true });
+    const silentIo = { writeLine: () => undefined, writeError: () => undefined };
+    await expect(
+      main({
+        argv: ["flow://composed", "comp-success", "--input", "{}"],
+        cwd,
+        homeDir: join(cwd, "home"),
+        env: { NODE_ENV: "test" },
+        io: silentIo,
+      }),
+    ).resolves.toBe(1);
+    await writeFile(join(cwd, "fixed.txt"), "fixed\n", "utf8");
+    const lines: string[] = [];
+    const errors: string[] = [];
+    await expect(
+      main({
+        argv: ["retry", "flow://composed", "comp-success"],
+        cwd,
+        homeDir: join(cwd, "home"),
+        env: { NODE_ENV: "test" },
+        io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+      }),
+    ).resolves.toBe(0);
+    expect(errors).toEqual([]);
+    expect(lines.join("\n")).toContain("Workflow completed: flow://composed");
   });
 });

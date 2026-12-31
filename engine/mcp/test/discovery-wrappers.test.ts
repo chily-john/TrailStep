@@ -145,6 +145,77 @@ export default {
     expect(none.workflows).toEqual([]);
   }, 30_000);
 
+  it("lists and describes saved project flows through the real CLI", async () => {
+    const dir = await tempProject("mcp-saved-flow-");
+    const target = await writeWorkflow(
+      dir,
+      "stage.mjs",
+      `import { authoring } from '${coreDistUrl}';
+const { done, jsonSchema, step } = authoring;
+const workflow = {
+  id: 'stage',
+  description: 'Saved-flow stage.',
+  input: jsonSchema({
+    type: 'object',
+    properties: { scope: { type: 'string' } },
+    required: ['scope'],
+    additionalProperties: false,
+  }),
+  start: (input) => step({ id: 'stage-work' }).do((stepInput) => done(stepInput))(input),
+};
+export default workflow;`,
+    );
+    await mkdir(join(dir, ".mountain", "flows"), { recursive: true });
+    await writeFile(
+      join(dir, ".mountain", "flows", "saved-review.json"),
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          description: "Saved review flow",
+          inputSchema: {
+            type: "object",
+            properties: { scope: { type: "string" } },
+            required: ["scope"],
+            additionalProperties: false,
+          },
+          steps: [{ id: "stage", use: target }],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+
+    const brief = await trstListWorkflows({ cwd: dir, cliEntry });
+    expect(brief).toEqual({
+      workflows: [
+        {
+          ref: "flow://saved-review",
+          name: "saved-review",
+          description: "Saved review flow",
+          hasInputs: true,
+          requiredInputs: ["scope"],
+        },
+      ],
+      nextCursor: null,
+    });
+
+    const full = await trstDescribeWorkflow({
+      ref: "flow://saved-review",
+      cwd: dir,
+      cliEntry,
+    });
+    expect(full).toMatchObject({
+      ref: "flow://saved-review",
+      name: "saved-review",
+      description: "Saved review flow",
+      hasInputs: true,
+      requiredInputs: ["scope"],
+      inputSchema: { type: "object", required: ["scope"] },
+      exampleInput: { scope: "" },
+    });
+  });
+
   it("describes a resolvable direct ref with a valid custom runtime Schema including jsonSchema", async () => {
     const dir = await tempProject("mcp-describe-real-");
     const custom = await writeWorkflow(

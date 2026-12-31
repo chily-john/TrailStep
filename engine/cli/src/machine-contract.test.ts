@@ -674,3 +674,97 @@ describe("shared CLI machine --json contract", () => {
     expect(result.lines.join("\n")).toContain("Wrote wait answer:");
   });
 });
+
+describe("pipe --json machine envelopes", () => {
+  it("emits one bare success payload for a pipe composition", async ({ task }) => {
+    const cwd = await createCwd(task.id);
+    const workflow = await writeEchoWorkflow(cwd);
+
+    const result = await runCli(cwd, [
+      "pipe",
+      `${workflow} | ${workflow}`,
+      "--input",
+      '{"task":"compose"}',
+      "--json",
+    ]);
+
+    expect(result.code).toBe(0);
+    expect(result.errors).toEqual([]);
+    expect(result.lines).toHaveLength(1);
+    const payload = JSON.parse(result.lines[0] as string) as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      runId: expect.any(String),
+      status: "started",
+      workflow: expect.stringMatching(/^pipe:\/\//u),
+    });
+    expect(payload.runDir).toEqual(expect.stringContaining(payload.runId as string));
+    expect(payload).not.toHaveProperty("savedFlow");
+    const ref = await readFile(
+      join(cwd, ".trailstep", "runs", payload.runId as string, "workflow-ref.json"),
+      "utf8",
+    );
+    expect(JSON.parse(ref)).toEqual({ workflowRef: payload.workflow });
+  });
+
+  it("emits one usage_error envelope for an empty pipe expression", async ({ task }) => {
+    const cwd = await createCwd(task.id);
+
+    const result = await runCli(cwd, ["pipe", "--json"]);
+
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    const payload = JSON.parse(result.errors[0] as string) as {
+      readonly error: { readonly code: string; readonly message: string };
+    };
+    expect(payload.error.code).toBe("usage_error");
+    expect(payload.error.message).toContain("pipe");
+  });
+
+  it("emits one composition_ref_unresolved envelope for an unknown pipe stage", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    const workflow = await writeEchoWorkflow(cwd);
+
+    const result = await runCli(cwd, ["pipe", `${workflow} | ./workflows/missing.mjs`, "--json"]);
+
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual([]);
+    expect(result.errors).toHaveLength(1);
+    const payload = JSON.parse(result.errors[0] as string) as {
+      readonly error: { readonly code: string; readonly details: Record<string, unknown> };
+    };
+    expect(payload.error.code).toBe("composition_ref_unresolved");
+    expect(payload.error.details).toMatchObject({
+      ref: "./workflows/missing.mjs",
+      stepId: "segment 2",
+    });
+  });
+
+  it("emits pipe_ref_invalid via run and workflows describe for malformed pipe refs", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+
+    const runResult = await runCli(cwd, ["pipe://bad!", "bad-pipe-run", "--json"]);
+    expect(runResult.code).toBe(1);
+    expect(runResult.lines).toEqual([]);
+    expect(runResult.errors).toHaveLength(1);
+    expect(
+      (JSON.parse(runResult.errors[0] as string) as { readonly error: { readonly code: string } })
+        .error.code,
+    ).toBe("pipe_ref_invalid");
+
+    const describeResult = await runCli(cwd, ["workflows", "describe", "pipe://bad!", "--json"]);
+    expect(describeResult.code).toBe(1);
+    expect(describeResult.lines).toEqual([]);
+    expect(
+      (
+        JSON.parse(describeResult.errors[0] as string) as {
+          readonly error: { readonly code: string };
+        }
+      ).error.code,
+    ).toBe("pipe_ref_invalid");
+  });
+});

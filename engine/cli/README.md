@@ -157,6 +157,7 @@ trailstep cancel [--reason '<text>']
 trailstep doctor
 trailstep update [--all | --project | --workflows | --workflow <name>] [--force] [--yes | --assume-yes]
 trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>] [--json]
+trailstep pipe "<ref> | <ref> [| ...]" [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>] [--save <name>] [--force] [--json]
 trailstep retry <workflow-ref> <runName> [--failed | --branch <branchId> | --fresh]
 trailstep runs [--json]
 trailstep mcp [--project <path>]
@@ -243,6 +244,7 @@ Schedules can run any resolvable workflow. For the plantable review/retro loop, 
   `{"error":{"code":"<stable_snake_case>","message":"<one actionable sentence>","details":{...}}}`.
   `details` carries diagnostics, schema/template, suggestions, or other structured recovery data when useful. Codes reuse core failure codes where they exist (`validation_failed`, ...), with CLI codes such as `workflow_not_found`, `usage_error`, `input_error`, `config_error`, and `run_not_found`.
 - **Exit codes:** `0` success (including watch normal stops and timeout snapshots), `1` generic command failure (usage, resolution, validation, runtime). Watch keeps command-specific `2` (crashed/stale) and `3` (unknown state). `error.code` is the canonical machine discriminator.
+- **Saved-flow and pipe codes:** `saved_flow_invalid` (malformed/unknown-field/bad-name/unsafe descriptor, with `details.reason`), `saved_flow_not_found` (with bounded `details.suggestions` and `details.hint`), `saved_flow_exists` (overwrite refused without `--force`), `saved_flow_cycle` (self/nested cycle with `details.cycle`), `composition_ref_unresolved` (`details.ref`, `details.stepId`, `details.suggestions`/`details.cause`), `composition_boundary_invalid` (stage mapping/schema diagnostics), `composition_stage_failed` (`details.composition`, `details.stepId`, `details.ref`, optional `details.stageStatus: "blocked"|"cancelled"`, and bounded `details.failure`), and `pipe_ref_invalid` (malformed `pipe://<base64url>` payload with `details.reason`). `pipe --save` adds `savedFlow: {name, path}` to its success payload.
 - **Streaming:** `--jsonl` streams raw NDJSON lines (watch events, no per-line wrapper); `--json` stays one JSON document.
 
 `trailstep <workflow-ref> --json` validates the workflow input against its declared schema before creating a run and returns `{runId, runDir, status: "started", workflow}` only after the run starts. A validation failure returns `validation_failed` with `details.diagnostics` (`[{path,message}]`), `details.inputSchema`, and `details.exampleInput`, so the caller can fix and retry without an extra describe call. A runtime `Schema` without a plain-object `jsonSchema` fails closed with `invalid_workflow_schema` before any run is created (`inputSchema` is never `null`). An unknown workflow ref returns `workflow_not_found` with `details.suggestions` (close catalog matches and a hint to list).
@@ -259,7 +261,8 @@ trailstep input-template <workflow-ref>
 
 - `workflows list` returns **saved/registered** workflows only (the layered local/project/global registry), deterministically ordered by canonical ref. Normal catalogs fit in one page by default (`nextCursor: null`); `limit`/`cursor` paginate when needed (`cursor` is the opaque `nextCursor` from the previous page). `--query` matches case-insensitive tokens across `ref`, `name`, `description`, and `tags`; `--tag` filters an exact normalized tag.
 - Entry fields: `ref` (the canonical string usable verbatim by describe/run), `name`, `description`, `tags?` (present only when non-empty), `hasInputs`, and `requiredInputs?` when `hasInputs: true`. `detail: "brief"` (default) returns these compact fields; `detail: "full"` additionally returns `inputSchema` and `exampleInput` for entries with `hasInputs: true`, so a narrow query can skip describe.
-- `workflows describe <ref>` and `run` accept **any CLI-resolvable ref** (registered, package/bundle, or direct file) through the same resolver; list is discovery, not an allowlist. `describe` returns the full entry: `ref`, `name`, `description`, `tags?`, `hasInputs`, and — when `hasInputs: true` — `requiredInputs`, `inputSchema`, and `exampleInput`. There is no `schemaKnown` field, and `inputSchema` is always an object when `hasInputs: true` (never `null`); a workflow whose runtime `Schema` lacks a plain-object `jsonSchema` fails closed with machine error `invalid_workflow_schema` on describe/list/run instead of claiming no inputs, and `input-template` fails closed with the same clear invalid-input-schema message (it has no machine JSON mode). `hasInputs: false` means call run with `{}` and skip describe.
+- When `.mountain/flows` exists, `workflows list` and `workflows describe` also include project-owned saved flows: `ref` is `flow://<name>`, `name` is `<name>` (the display name), `description` comes from the descriptor, and input metadata is derived from the descriptor `inputSchema` (required-only `exampleInput`; `{}`/`hasInputs: false` when there are no meaningful inputs). Saved entries carry no tags and sort with registered refs by canonical `ref`; malformed or cyclic descriptors fail closed instead of being skipped.
+- `workflows describe <ref>` and `run` accept **any CLI-resolvable ref** (registered, package/bundle, direct file, saved `flow://<name>`, or `pipe://<base64url>`) through the same resolver; list is discovery, not an allowlist. `describe` returns the full entry: `ref`, `name`, `description`, `tags?`, `hasInputs`, and — when `hasInputs: true` — `requiredInputs`, `inputSchema`, and `exampleInput`. There is no `schemaKnown` field, and `inputSchema` is always an object when `hasInputs: true` (never `null`); a workflow whose runtime `Schema` lacks a plain-object `jsonSchema` fails closed with machine error `invalid_workflow_schema` on describe/list/run instead of claiming no inputs, and `input-template` fails closed with the same clear invalid-input-schema message (it has no machine JSON mode). `hasInputs: false` means call run with `{}` and skip describe.
 - `hasInputs` is true only when the workflow declares an input schema (`input` JSON Schema or normalized `inputShape`) with meaningful properties; an empty schema/no properties counts as false. Schema derivation and `exampleInput` reuse the shared `workflowInputSchema` and `inputTemplateForWorkflow` helpers, which `input-template` also uses.
 - Workflow definitions accept optional `tags?: readonly string[]`; TrailStep normalizes tags once (trim, lowercase, drop empties, dedupe, stable first-seen order) through the shared helper, and authoring, list, and describe return the normalized values. Descriptions without tags stay discoverable; tags are optional.
 
@@ -323,9 +326,54 @@ printf '%s\n' '{"request":"review this"}' | trailstep ./workflow.ts#reviewWorkfl
 trailstep project/review
 trailstep global/cleanup
 trailstep @acme/workflows#release
+trailstep flow://review-suite
+trailstep pipe://<base64url>
 ```
 
-Use direct refs while developing, registered refs for stable project/user workflows, and bundle refs for workflows exposed by installed packages.
+Use direct refs while developing, registered refs for stable project/user workflows, bundle refs for workflows exposed by installed packages, `flow://<name>` for project-owned saved flows, and `pipe://<base64url>` for an unsaved pipe composition (the canonical encoded form persisted in `workflow-ref.json`).
+
+## Saved flows and pipe compositions
+
+Project-owned saved flows live in `.mountain/flows/<name>.json` as declarative JSON (`schemaVersion: 1`). No `.trailstep/config.json` registration is required or written. A saved flow is a sequential composition over resolvable workflow refs with optional deterministic `$from` boundary mappings:
+
+```json
+{
+  "schemaVersion": 1,
+  "description": "Runs bounded project-review passes over one shared scope.",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "scope": { "type": "string", "minLength": 1 } },
+    "required": ["scope"],
+    "additionalProperties": false
+  },
+  "steps": [
+    {
+      "id": "architecture",
+      "use": "@mountain/flows#projectReview",
+      "input": { "family": "architecture", "scope": { "$from": "input.scope" } }
+    },
+    {
+      "id": "docs",
+      "use": "@mountain/flows#projectReview",
+      "input": { "family": "docs", "scope": { "$from": "input.scope" } }
+    }
+  ]
+}
+```
+
+- Top-level fields are `schemaVersion` (must be `1`), optional non-empty `description`, optional `inputSchema` (plain JSON object schema), ordered `steps` (1–64 unique safe ids `^[a-z0-9][a-z0-9_-]{0,63}$`), and optional `output`. Unknown fields, unsafe names, duplicate/forward/unknown step references, malformed `$from` expressions, `pipe://` refs inside a descriptor, symlink/escape attempts, malformed JSON, and saved-flow cycles fail closed with typed errors.
+- Step `input` maps are deterministic JSON: direct values are literals or explicit `{"$from": "input.path"}` / `{"$from": "steps.<id>.path"}` references to composition input or earlier step outputs (no eval, JS, shell, or template language). When a step omits `input`, pass-through applies: stage 1 receives the composition input and each later stage receives the previous stage output. When `output` is omitted the composition output is the final stage's output. Mapped stage inputs are validated against the resolved stage workflow's input schema without scalar coercion.
+- `.mountain/flows` absent is a normal no-saved-flows state; a malformed or cyclic saved flow fails closed when listed, described, template-rendered, or resolved (never silently skipped). Saved flows are discoverable through `trailstep workflows list`/`describe`, `trailstep input-template flow://<name>`, `run`, `retry`, `continue`, and automatically through the MCP tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`) because those spawn this CLI.
+- `trailstep pipe "<ref> | <ref> [| ...]"` splits the quoted expression in-process on literal `|` (never through a shell), trims segments, rejects empty segments/expressions, and runs the resulting sequential composition durably:
+
+```bash
+trailstep pipe "./workflows/a.mjs | ./workflows/b.mjs" --input '{"scope":"review docs"}'
+trailstep pipe "@mountain/flows#projectReview | @mountain/flows#retro" --save review-then-retro --json
+trailstep pipe "./workflows/a.mjs | ./workflows/b.mjs" --save combo --force
+```
+
+- `pipe` accepts the same input flags as `run` (`--input`, `--input-file`, `--set`, and `--<input-key> <value>` overrides) plus `--json`. Without `--save` it writes nothing to `.mountain/flows` and persists the canonical `pipe://<base64url>` workflow ref so `continue`/`retry` can resolve it.
+- `--save <name>` validates the safe name, descriptor, refs, input, static stage-1 boundary and static saved-flow cycle/self-reference (including the proposed `<name>`) before touching the store; it refuses an existing target without `--force` (`saved_flow_exists`), writes atomically only after validation succeeds, then runs the saved flow with canonical ref `flow://<name>`. Invalid names/refs/inputs and cycle rejections leave no file and no run. A later runtime stage failure leaves the saved descriptor in place.
 
 ## Package-backed workflows
 

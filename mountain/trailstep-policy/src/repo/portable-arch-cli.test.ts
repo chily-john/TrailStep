@@ -228,9 +228,10 @@ describe("portable architecture CLI entry", () => {
     // Slice 1A (bounded @trailstep/core invocation-frame replay): 1334 -> 1337
     // files and 4102 -> 4133 edges. Slice 1B (saved-flow store/descriptor/
     // mapping/composition runtime core): 1337 -> 1350 files and 4133 -> 4168
-    // edges.
-    expect(written.files.total).toBe(1350);
-    expect(written.edges.total).toBe(4168);
+    // edges. Slice 2 (resolver/catalog/MCP integration + pipe/--save CLI):
+    // 1350 -> 1360 files and 4168 -> 4215 edges.
+    expect(written.files.total).toBe(1360);
+    expect(written.edges.total).toBe(4215);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

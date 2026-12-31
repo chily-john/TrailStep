@@ -20,6 +20,7 @@ import {
 import { promptSelect, promptText, promptYesNo } from "../../../project/prompts/prompts.js";
 import { projectWorkspace } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
+import { compositionFailureForResult } from "../../../workflows/saved-flows/saved-flows.js";
 import { createTerminalEventLogger, writeRunWorkflowRef } from "../../observe/observe.js";
 import { listEligibleRetryRuns } from "./eligible-retry-runs.js";
 import { parseRetryInvocation } from "./parse-retry-invocation.js";
@@ -95,7 +96,16 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
       return 1;
     }
 
-    const terminalEventLogger = createTerminalEventLogger(io);
+    const bufferedLines: string[] = [];
+    const terminalEventLogger = createTerminalEventLogger({
+      writeLine: (line) => bufferedLines.push(line),
+      writeError: (line) => io.writeError(line),
+    });
+    const flushBufferedLines = (): void => {
+      for (const line of bufferedLines.splice(0)) {
+        io.writeLine(line);
+      }
+    };
     const eventSink = (event: Event): void | Promise<void> => {
       terminalEventLogger(event);
       return context.eventSink?.(event);
@@ -121,7 +131,7 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
     // again by the request it is replacing.
     if (await readCancellationMarker(targetRunDir)) {
       await clearCancellationMarker(targetRunDir);
-      io.writeLine(`Cleared pending cancellation: ${retryTarget.workflowRunName}`);
+      bufferedLines.push(`Cleared pending cancellation: ${retryTarget.workflowRunName}`);
     }
 
     const result = retryTarget.fresh
@@ -139,9 +149,16 @@ export const retryCommand: CliCommand<RetryCommandArgs> = {
           },
         });
 
+    const compositionError = compositionFailureForResult(result, resolvedWorkflow.composition);
+
     if (retryTarget.fresh) {
       await writeRunWorkflowRef(result.runDir, retryTarget.workflowId);
     }
+    if (compositionError !== undefined) {
+      throw compositionError;
+    }
+
+    flushBufferedLines();
 
     if (result.status === "success") {
       io.writeLine(

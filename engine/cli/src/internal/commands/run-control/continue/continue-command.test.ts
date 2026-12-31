@@ -1784,3 +1784,196 @@ describe("continue provider stderr mode", () => {
     expect(humanArgv).not.toContain("--machine-json");
   });
 });
+
+async function writeContinueCompositionProject(cwd: string): Promise<void> {
+  await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await markProjectRoot(cwd);
+  await mkdir(join(cwd, "workflows"), { recursive: true });
+  await writeFile(
+    join(cwd, "workflows", "waiting.mjs"),
+    `import { authoring } from '@trailstep/core';
+const { defineWorkflow, done, step } = authoring;
+export default defineWorkflow({
+  id: 'continue-waiting-stage',
+  start: (input) =>
+    step({ id: 'gate' })
+      .wait({ id: 'approval', kind: 'input', message: 'Approve?', output: { approved: 'boolean' } })
+      .do(({ waits }) => done({ approved: waits.approval.approved }))(input),
+});`,
+    "utf8",
+  );
+  await writeFile(
+    join(cwd, "workflows", "fail.mjs"),
+    `import { authoring } from '@trailstep/core';
+const { defineWorkflow, step } = authoring;
+export default defineWorkflow({
+  id: 'continue-failing-stage',
+  start: () => step({ id: 'fail-work' }).do(() => {
+    throw new Error('continue stage boom');
+  })(),
+});`,
+    "utf8",
+  );
+  await mkdir(join(cwd, ".mountain", "flows"), { recursive: true });
+  await writeFile(
+    join(cwd, ".mountain", "flows", "composed.json"),
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        description: "Continue composition",
+        steps: [
+          { id: "step1", use: "./workflows/waiting.mjs" },
+          { id: "step2", use: "./workflows/fail.mjs" },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+}
+
+describe("continue composition failure envelopes", () => {
+  it("emits one composition_stage_failed envelope when continue hits a failing stage", async ({
+    task,
+  }) => {
+    const cwd = nodeTmpContinueTestsDir(`${task.id}-composition-continue`);
+    await writeContinueCompositionProject(cwd);
+    const silent = { writeLine: () => undefined, writeError: () => undefined };
+    await expect(
+      main({
+        argv: ["flow://composed", "continue-comp-run", "--input", "{}"],
+        cwd,
+        env: {},
+        io: silent,
+      }),
+    ).resolves.toBe(0);
+    await expect(
+      main({
+        argv: ["answer", "continue-comp-run", "approval", "--json", '{"approved":true}'],
+        cwd,
+        env: {},
+        io: silent,
+      }),
+    ).resolves.toBe(0);
+
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const exitCode = await main({
+      argv: ["continue", "continue-comp-run", "--machine-json"],
+      cwd,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+
+    expect(exitCode).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors).toHaveLength(1);
+    const payload = JSON.parse(errors[0] as string) as {
+      readonly error: {
+        readonly code: string;
+        readonly message: string;
+        readonly details: Record<string, unknown>;
+      };
+    };
+    expect(payload.error.code).toBe("composition_stage_failed");
+    expect(payload.error.message).toContain("flow://composed");
+    expect(payload.error.message).toContain("step2");
+    expect(payload.error.message).toContain("./workflows/fail.mjs");
+    expect(payload.error.details).toMatchObject({
+      composition: "flow://composed",
+      stepId: "step2",
+      ref: "./workflows/fail.mjs",
+      failure: {
+        code: expect.any(String),
+        message: expect.stringContaining("continue stage boom"),
+      },
+    });
+  });
+
+  it("keeps typed continue failure codes without prose classification", async ({ task }) => {
+    const cwd = nodeTmpContinueTestsDir(`${task.id}-continue-not-waiting`);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await markProjectRoot(cwd);
+    const runDir = join(cwd, ".trailstep", "runs", "not-waiting-run");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${JSON.stringify({
+        id: "evt-start",
+        runId: "not-waiting-run",
+        workflowId: "wf",
+        type: "workflow.started",
+        timestamp: new Date(0).toISOString(),
+        schemaVersion: "v0",
+        payload: {},
+      })}\n`,
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const exitCode = await main({
+      argv: ["continue", "not-waiting-run", "--machine-json"],
+      cwd,
+      env: {},
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+    expect(exitCode).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors).toHaveLength(1);
+    const payload = JSON.parse(errors[0] as string) as {
+      readonly error: { readonly code: string };
+    };
+    expect(payload.error.code).toBe("run_not_waiting");
+  });
+
+  it("propagates a typed composition envelope from a background machine child", async ({
+    task,
+  }) => {
+    const cwd = nodeTmpContinueTestsDir(`${task.id}-background-composition-error`);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await markProjectRoot(cwd);
+    const runDir = join(cwd, ".trailstep", "runs", "bg-run");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(
+      join(runDir, "events.jsonl"),
+      `${JSON.stringify({
+        id: "evt-start",
+        runId: "bg-run",
+        workflowId: "flow://composed",
+        type: "workflow.started",
+        timestamp: new Date(0).toISOString(),
+        schemaVersion: "v0",
+        payload: {},
+      })}\n`,
+      "utf8",
+    );
+    const fakeCli = join(cwd, "failing-machine-cli.mjs");
+    await writeFile(
+      fakeCli,
+      `process.stderr.write(JSON.stringify({ error: { code: "composition_stage_failed", message: "Composition flow://composed stage step2 failed", details: { composition: "flow://composed", stepId: "step2", ref: "./workflows/fail.mjs", failure: { code: "step_failed", message: "boom" } } } }) + "\\n");\nprocess.exit(1);\n`,
+      "utf8",
+    );
+    const lines: string[] = [];
+    const errors: string[] = [];
+    const exitCode = await main({
+      argv: ["continue", "bg-run", "--background", "--machine-json"],
+      cwd,
+      env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+      io: { writeLine: (line) => lines.push(line), writeError: (line) => errors.push(line) },
+    });
+    expect(exitCode).toBe(1);
+    expect(lines).toEqual([]);
+    expect(errors).toHaveLength(1);
+    const payload = JSON.parse(errors[0] as string) as {
+      readonly error: { readonly code: string; readonly details: Record<string, unknown> };
+    };
+    expect(payload.error.code).toBe("composition_stage_failed");
+    expect(payload.error.details).toMatchObject({
+      composition: "flow://composed",
+      stepId: "step2",
+      ref: "./workflows/fail.mjs",
+      failure: { code: "step_failed", message: "boom" },
+    });
+  });
+});

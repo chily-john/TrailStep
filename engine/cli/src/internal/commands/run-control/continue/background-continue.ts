@@ -36,6 +36,7 @@ import {
 import { resolveCliEntry, TRAILSTEP_CLI_ENTRY_ENV } from "@trailstep/mcp";
 
 import { ambientEnv } from "../../../../invocation/invocation.js";
+import { parseMachineErrorEnvelope } from "./machine-error-envelope.js";
 
 type Event<TPayload extends Record<string, unknown> = Record<string, unknown>> =
   authoring.Event<TPayload>;
@@ -81,6 +82,8 @@ export interface BackgroundContinueResult {
   readonly error?: string;
   /** Stable CLI failure discriminator (only present on failure). */
   readonly code?: string;
+  /** Typed machine-error details carried from a child/injected continue envelope. */
+  readonly details?: unknown;
 }
 
 export interface ContinueRunnerOptions {
@@ -216,8 +219,9 @@ export async function startContinueInBackground(
       resumed: false,
       runDir: resolvedRun.runDir,
       status: "failed",
-      code: "continue_failed",
+      code: started.code ?? "continue_failed",
       ...(started.error === undefined ? {} : { error: started.error }),
+      ...(started.details === undefined ? {} : { details: started.details }),
     };
   }
 
@@ -384,17 +388,27 @@ async function describeContinueResult(
   const events = await readEventsForRun(runDir).catch(() => [] as readonly Event[]);
   const resumed = runResult.exitCode === 0;
   const status: ContinueStatus = resumed ? statusFromEvents(events) : "failed";
-  const error =
-    resumed && status !== "failed"
-      ? undefined
-      : (extractContinueError(runResult.stdout, runResult.stderr) ??
-        `trailstep continue exited with code ${runResult.exitCode}.`);
+  const failed = !(resumed && status !== "failed");
+  const envelope = failed
+    ? (parseMachineErrorEnvelope(runResult.stderr) ?? parseMachineErrorEnvelope(runResult.stdout))
+    : undefined;
+  const error = failed
+    ? (envelope?.message ??
+      extractContinueError(runResult.stdout, runResult.stderr) ??
+      `trailstep continue exited with code ${runResult.exitCode}.`)
+    : undefined;
 
   return {
     resumed,
     runDir,
     status,
-    ...(error === undefined ? {} : { error, code: "continue_failed" }),
+    ...(error === undefined
+      ? {}
+      : {
+          error,
+          code: envelope?.code ?? "continue_failed",
+          ...(envelope?.details === undefined ? {} : { details: envelope.details }),
+        }),
   };
 }
 
@@ -406,12 +420,18 @@ async function spawnContinueDetached(options: {
   readonly verifyStartTimeoutMs?: number;
   readonly machineJson?: boolean;
   readonly claim: ResumeClaim;
-}): Promise<{ readonly status: "started" | "failed"; readonly error?: string }> {
+}): Promise<{
+  readonly status: "started" | "failed";
+  readonly error?: string;
+  readonly code?: string;
+  readonly details?: unknown;
+}> {
   const eventsPath = join(options.runDir, "events.jsonl");
   const before = await statOrUndefined(eventsPath);
   const lockBefore = await readRunLock(options.runDir);
 
   let exit: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
+  let closed = false;
   let spawnError: Error | undefined;
 
   const child = spawn(
@@ -425,17 +445,45 @@ async function spawnContinueDetached(options: {
     {
       cwd: options.cwd,
       env: { ...ambientEnv(), ...options.env },
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
       detached: true,
       shell: false,
       windowsHide: true,
     },
   );
+  const stderrStream = child.stderr;
+  const stderrChunks: Buffer[] = [];
+  let stderrBytes = 0;
+  const stderrLimit = 64 * 1024;
+  stderrStream?.on("data", (chunk: Buffer | string) => {
+    if (stderrBytes >= stderrLimit) {
+      return;
+    }
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    const remaining = stderrLimit - stderrBytes;
+    const slice = buffer.subarray(0, remaining);
+    stderrChunks.push(slice);
+    stderrBytes += slice.length;
+  });
+  const capturedStderr = (): string => Buffer.concat(stderrChunks).toString("utf8");
+  const detachStderr = (): void => {
+    stderrStream?.removeAllListeners("data");
+    const unref = (stderrStream as unknown as { unref?: () => void } | null)?.unref;
+    if (typeof unref === "function") {
+      unref.call(stderrStream);
+    }
+  };
+
   let attachPromise: Promise<void> = Promise.resolve();
   child.on("error", (error: Error) => {
     spawnError = error;
   });
   child.on("exit", (code, signal) => {
+    exit = { code, signal };
+    void attachPromise.then(() => options.claim.release());
+  });
+  child.on("close", (code, signal) => {
+    closed = true;
     exit = { code, signal };
     void attachPromise.then(() => options.claim.release());
   });
@@ -451,38 +499,59 @@ async function spawnContinueDetached(options: {
     const lock = await readRunLock(options.runDir);
     const childOwnsLock = child.pid !== undefined && lock?.pid === child.pid;
     if (childOwnsLock && lock !== undefined && lock.nonce !== lockBefore?.nonce) {
+      detachStderr();
       return { status: "started" };
     }
     const after = await statOrUndefined(eventsPath);
     const trailGrew = before === undefined ? after !== undefined : (after?.size ?? 0) > before.size;
     if (trailGrew && childOwnsLock) {
+      detachStderr();
       return { status: "started" };
     }
-    if (exit !== undefined) {
-      return describeEarlyExit(exit);
+    if (exit !== undefined && closed) {
+      return describeEarlyExit(exit, capturedStderr());
     }
     await sleep(Math.max(1, Math.min(verifyPollIntervalMs, deadline - Date.now())));
   }
 
   if (exit !== undefined) {
-    return describeEarlyExit(exit);
+    return describeEarlyExit(exit, capturedStderr());
   }
   if (spawnError !== undefined) {
     return { status: "failed", error: `Could not start the continue: ${spawnError.message}` };
   }
+  detachStderr();
   return { status: "started" };
 }
 
-function describeEarlyExit(exit: {
-  readonly code: number | null;
-  readonly signal: NodeJS.Signals | null;
-}): { readonly status: "started" | "failed"; readonly error?: string } {
+function describeEarlyExit(
+  exit: {
+    readonly code: number | null;
+    readonly signal: NodeJS.Signals | null;
+  },
+  stderr: string,
+): {
+  readonly status: "started" | "failed";
+  readonly error?: string;
+  readonly code?: string;
+  readonly details?: unknown;
+} {
   if (exit.code === 0) {
     return { status: "started" };
+  }
+  const envelope = parseMachineErrorEnvelope(stderr);
+  if (envelope !== undefined) {
+    return {
+      status: "failed",
+      error: envelope.message,
+      code: envelope.code,
+      ...(envelope.details === undefined ? {} : { details: envelope.details }),
+    };
   }
   const how = exit.code === null ? `signal ${exit.signal}` : `code ${exit.code}`;
   return {
     status: "failed",
+    code: "continue_failed",
     error: `trailstep continue exited with ${how} before producing new events.`,
   };
 }

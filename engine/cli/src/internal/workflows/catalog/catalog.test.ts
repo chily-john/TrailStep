@@ -7,6 +7,7 @@ import { tmpProject } from "../../../test-support/isolated.js";
 import { markProjectRoot } from "../../../test-support/project-root-fixture.js";
 
 const testRoot = tmpProject("trailstep-workflow-catalog-tests-");
+const REFERENCE_KEY = "$from";
 
 interface CliResult {
   readonly code: number;
@@ -994,5 +995,243 @@ describe("workflows list/describe human mode", () => {
     expect(unknown.lines).toEqual([]);
     expect(unknown.errors.join("\n")).toContain("Workflow not found");
     expect(() => JSON.parse(unknown.errors.join("\n"))).toThrow();
+  });
+});
+
+async function writeSavedFlowDescriptor(
+  cwd: string,
+  name: string,
+  descriptor: unknown,
+): Promise<void> {
+  const dir = join(cwd, ".mountain", "flows");
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, `${name}.json`),
+    typeof descriptor === "string" ? descriptor : `${JSON.stringify(descriptor, null, 2)}\n`,
+    "utf8",
+  );
+}
+
+async function writeSavedFlowProject(cwd: string): Promise<void> {
+  await writeWorkflowFile(
+    cwd,
+    "workflows/stage.mjs",
+    simpleWorkflowSource("stage", "Stage workflow"),
+  );
+  await writeJson(join(cwd, ".trailstep", "config.json"), {
+    version: 1,
+    workflows: { project: { alpha: "./workflows/stage.mjs" } },
+  });
+  await writeSavedFlowDescriptor(cwd, "alpha", {
+    schemaVersion: 1,
+    description: "Alpha saved flow",
+    steps: [{ id: "only", use: "./workflows/stage.mjs" }],
+  });
+  await writeSavedFlowDescriptor(cwd, "zeta", {
+    schemaVersion: 1,
+    description: "Zeta saved flow",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scope: { type: "string" },
+        optional: { type: "string" },
+      },
+      required: ["scope"],
+      additionalProperties: false,
+    },
+    steps: [
+      {
+        id: "first",
+        use: "./workflows/stage.mjs",
+        input: { scope: { [REFERENCE_KEY]: "input.scope" } },
+      },
+    ],
+  });
+}
+
+describe("saved-flow catalog integration", () => {
+  it("merges saved flows with registered refs deterministically and paginates", async ({
+    task,
+  }) => {
+    const cwd = await createCwd(task.id);
+    await writeSavedFlowProject(cwd);
+
+    const all = parseSuccess(await runCli(cwd, ["workflows", "list", "--json"]));
+    expect(all.nextCursor).toBeNull();
+    const workflows = all.workflows as readonly Record<string, unknown>[];
+    expect(workflows.map((entry) => entry.ref)).toEqual([
+      "flow://alpha",
+      "flow://zeta",
+      "project/alpha",
+    ]);
+    expect(workflows[0]).toEqual({
+      ref: "flow://alpha",
+      name: "alpha",
+      description: "Alpha saved flow",
+      hasInputs: false,
+    });
+    expect(workflows[1]).toEqual({
+      ref: "flow://zeta",
+      name: "zeta",
+      description: "Zeta saved flow",
+      hasInputs: true,
+      requiredInputs: ["scope"],
+    });
+    expect(workflows[1]).not.toHaveProperty("tags");
+
+    const first = parseSuccess(await runCli(cwd, ["workflows", "list", "--json", "--limit", "1"]));
+    expect(
+      (first.workflows as readonly Record<string, unknown>[]).map((entry) => entry.ref),
+    ).toEqual(["flow://alpha"]);
+    const second = parseSuccess(
+      await runCli(cwd, [
+        "workflows",
+        "list",
+        "--json",
+        "--limit",
+        "1",
+        "--cursor",
+        first.nextCursor as string,
+      ]),
+    );
+    expect(
+      (second.workflows as readonly Record<string, unknown>[]).map((entry) => entry.ref),
+    ).toEqual(["flow://zeta"]);
+    const third = parseSuccess(
+      await runCli(cwd, [
+        "workflows",
+        "list",
+        "--json",
+        "--limit",
+        "1",
+        "--cursor",
+        second.nextCursor as string,
+      ]),
+    );
+    expect(
+      (third.workflows as readonly Record<string, unknown>[]).map((entry) => entry.ref),
+    ).toEqual(["project/alpha"]);
+    expect(third.nextCursor).toBeNull();
+
+    const queried = parseSuccess(
+      await runCli(cwd, ["workflows", "list", "--json", "--query", "zeta saved"]),
+    );
+    expect(
+      (queried.workflows as readonly Record<string, unknown>[]).map((entry) => entry.ref),
+    ).toEqual(["flow://zeta"]);
+
+    const tagged = parseSuccess(
+      await runCli(cwd, ["workflows", "list", "--json", "--tag", "review"]),
+    );
+    expect(tagged.workflows).toEqual([]);
+  });
+
+  it("returns full saved-flow metadata from list --detail full and describe", async ({ task }) => {
+    const cwd = await createCwd(task.id);
+    await writeSavedFlowProject(cwd);
+
+    const full = parseSuccess(
+      await runCli(cwd, ["workflows", "list", "--json", "--detail", "full"]),
+    );
+    const entries = full.workflows as readonly Record<string, unknown>[];
+    const zeta = entries.find((entry) => entry.ref === "flow://zeta");
+    expect(zeta).toEqual({
+      ref: "flow://zeta",
+      name: "zeta",
+      description: "Zeta saved flow",
+      hasInputs: true,
+      requiredInputs: ["scope"],
+      inputSchema: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          optional: { type: "string" },
+        },
+        required: ["scope"],
+        additionalProperties: false,
+      },
+      exampleInput: { scope: "" },
+    });
+
+    const described = parseSuccess(
+      await runCli(cwd, ["workflows", "describe", "flow://zeta", "--json"]),
+    );
+    expect(described).toEqual(zeta);
+
+    const describedAlpha = parseSuccess(
+      await runCli(cwd, ["workflows", "describe", "flow://alpha", "--json"]),
+    );
+    expect(describedAlpha).toEqual({
+      ref: "flow://alpha",
+      name: "alpha",
+      description: "Alpha saved flow",
+      hasInputs: false,
+    });
+  });
+
+  it("serves saved-flow input-template through the shared resolver", async ({ task }) => {
+    const cwd = await createCwd(task.id);
+    await writeSavedFlowProject(cwd);
+
+    const template = await runCli(cwd, ["input-template", "flow://zeta"]);
+    expect(template.code).toBe(0);
+    expect(template.errors).toEqual([]);
+    expect(template.lines).toHaveLength(1);
+    expect(template.lines[0]).toBe(JSON.stringify({ scope: "" }, null, 2));
+
+    const empty = await runCli(cwd, ["input-template", "flow://alpha"]);
+    expect(empty.code).toBe(0);
+    expect(empty.lines[0]).toBe(JSON.stringify({}, null, 2));
+
+    const missing = await runCli(cwd, ["input-template", "flow://missing"]);
+    expect(missing.code).toBe(1);
+    expect(missing.lines).toEqual([]);
+    expect(missing.errors.join("\n")).toContain("Saved flow not found: flow://missing");
+    expect(missing.errors.join("\n")).toContain("flow://zeta");
+    expect(missing.errors.join("\n")).toContain(
+      "Run trailstep workflows to see available workflows.",
+    );
+  });
+
+  it("fails closed with typed envelopes for malformed and cyclic saved flows", async ({ task }) => {
+    const malformedCwd = await createCwd(`${task.id}-malformed`);
+    await writeSavedFlowDescriptor(malformedCwd, "broken", "{ not json");
+    const malformedList = parseMachineFailure(
+      await runCli(malformedCwd, ["workflows", "list", "--json"]),
+    );
+    expect(malformedList.error.code).toBe("saved_flow_invalid");
+    expect(malformedList.error.details).toMatchObject({ reason: "malformed_json" });
+    const malformedDescribe = parseMachineFailure(
+      await runCli(malformedCwd, ["workflows", "describe", "flow://broken", "--json"]),
+    );
+    expect(malformedDescribe.error.code).toBe("saved_flow_invalid");
+
+    const cyclicCwd = await createCwd(`${task.id}-cyclic`);
+    await writeSavedFlowDescriptor(cyclicCwd, "one", {
+      schemaVersion: 1,
+      steps: [{ id: "next", use: "flow://two" }],
+    });
+    await writeSavedFlowDescriptor(cyclicCwd, "two", {
+      schemaVersion: 1,
+      steps: [{ id: "next", use: "flow://one" }],
+    });
+    const cyclicList = parseMachineFailure(
+      await runCli(cyclicCwd, ["workflows", "list", "--json"]),
+    );
+    expect(cyclicList.error.code).toBe("saved_flow_cycle");
+    expect(cyclicList.error.details).toMatchObject({ cycle: ["one", "two", "one"] });
+    const cyclicDescribe = parseMachineFailure(
+      await runCli(cyclicCwd, ["workflows", "describe", "flow://one", "--json"]),
+    );
+    expect(cyclicDescribe.error.code).toBe("saved_flow_cycle");
+
+    const missingDescribe = parseMachineFailure(
+      await runCli(malformedCwd, ["workflows", "describe", "flow://absent", "--json"]),
+    );
+    expect(missingDescribe.error.code).toBe("saved_flow_not_found");
+    expect(missingDescribe.error.details).toMatchObject({
+      hint: "Run trailstep workflows to see available workflows.",
+      suggestions: expect.any(Array),
+    });
   });
 });

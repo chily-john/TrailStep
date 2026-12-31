@@ -40,6 +40,7 @@ export interface SavedFlowInvalidDetails {
   readonly file?: string;
   readonly name?: string;
   readonly path?: string;
+  readonly ref?: string;
   readonly inputPath?: string;
   readonly diagnostics?: readonly {
     readonly path: string;

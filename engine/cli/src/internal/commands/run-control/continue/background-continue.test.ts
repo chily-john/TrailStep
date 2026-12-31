@@ -746,3 +746,71 @@ describe("CLI entry resolution for the continue adapter", () => {
     }
   });
 });
+
+describe("background continue typed machine error propagation", () => {
+  it("propagates a typed envelope from an injected runner instead of continue_failed", async () => {
+    const runDir = await makeTempDir("trst-resume-typed");
+    await writeStartedRun(runDir);
+
+    const result = await trstResume({
+      runId: runDir,
+      machineJson: true,
+      runner: async () => ({
+        exitCode: 1,
+        stdout: "",
+        stderr: `${JSON.stringify({
+          error: {
+            code: "composition_stage_failed",
+            message: "Composition flow://composed stage step2 failed",
+            details: {
+              composition: "flow://composed",
+              stepId: "step2",
+              ref: "./workflows/fail.mjs",
+              failure: { code: "step_failed", message: "boom" },
+            },
+          },
+        })}\n`,
+      }),
+    });
+
+    expect(result.resumed).toBe(false);
+    expect(result.code).toBe("composition_stage_failed");
+    expect(result.error).toBe("Composition flow://composed stage step2 failed");
+    expect(result.details).toEqual({
+      composition: "flow://composed",
+      stepId: "step2",
+      ref: "./workflows/fail.mjs",
+      failure: { code: "step_failed", message: "boom" },
+    });
+  });
+
+  it("propagates a typed envelope from an early-exit spawned child", async () => {
+    const root = await makeTempDir("trst-resume-early-exit");
+    const runDir = join(root, ".trailstep", "runs", "run-1");
+    await writeStartedRun(runDir);
+    const fakeCli = join(root, "failing-cli.mjs");
+    await writeFile(
+      fakeCli,
+      `process.stderr.write(JSON.stringify({ error: { code: "composition_stage_failed", message: "Composition failed early", details: { composition: "flow://composed", stepId: "step2", ref: "./workflows/fail.mjs", failure: { code: "step_failed", message: "boom" } } } }) + "\\n");\nprocess.exit(1);\n`,
+      "utf8",
+    );
+
+    const result = await trstResume({
+      runId: runDir,
+      cwd: root,
+      machineJson: true,
+      env: { TRAILSTEP_CLI_ENTRY: fakeCli },
+      verifyStartTimeoutMs: 500,
+    });
+
+    expect(result.resumed).toBe(false);
+    expect(result.code).toBe("composition_stage_failed");
+    expect(result.error).toBe("Composition failed early");
+    expect(result.details).toEqual({
+      composition: "flow://composed",
+      stepId: "step2",
+      ref: "./workflows/fail.mjs",
+      failure: { code: "step_failed", message: "boom" },
+    });
+  });
+});

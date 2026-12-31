@@ -90,6 +90,10 @@ export const COMMAND_FLAG_SPECS = {
         "Legacy --resume is no longer supported. Use trailstep retry <workflow-ref> <runName> instead.",
     },
   },
+  pipe: {
+    booleanFlags: ["--json", "--force"],
+    valueFlags: ["--input", "--input-file", "--set", "--save"],
+  },
   retry: {
     booleanFlags: ["--failed", "--fresh"],
     valueFlags: ["--branch"],
@@ -333,6 +337,17 @@ export const COMMAND_CATALOG = [
     flags: COMMAND_FLAG_SPECS.run,
     usage: [
       "trailstep <workflow-ref> [workflowRunName] [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>] [--json]",
+    ],
+  },
+  {
+    literal: "pipe",
+    commandName: "pipe",
+    folder: "run-lifecycle/pipe",
+    doorPath: "run-lifecycle/pipe/pipe.ts",
+    dispatch: "literal",
+    flags: COMMAND_FLAG_SPECS.pipe,
+    usage: [
+      "trailstep pipe \"<ref> | <ref> [| ...]\" [--input '<json>' | --input-file <path|->] [--set <path=value>] [--<input-key> <value>] [--save <name>] [--force] [--json]",
     ],
   },
   {

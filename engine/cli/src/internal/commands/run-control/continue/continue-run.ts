@@ -22,6 +22,7 @@ import {
 } from "../../../project/config/config.js";
 import { projectWorkspace, runDirectoryFor } from "../../../project/scope/scope.js";
 import { resolveWorkflowReference } from "../../../workflows/resolution/resolution.js";
+import { compositionFailureForResult } from "../../../workflows/saved-flows/saved-flows.js";
 import {
   createTerminalEventLogger,
   findLatestPendingWait,
@@ -49,11 +50,14 @@ export async function runBackgroundContinueMachine(
       result.code ?? "continue_failed",
       result.error ?? "Continue did not start.",
       {
-        details: {
-          resumed: false,
-          ...(result.runDir === undefined ? {} : { runDir: result.runDir }),
-          ...(result.status === undefined ? {} : { status: result.status }),
-        },
+        details:
+          result.details !== undefined
+            ? result.details
+            : {
+                resumed: false,
+                ...(result.runDir === undefined ? {} : { runDir: result.runDir }),
+                ...(result.status === undefined ? {} : { status: result.status }),
+              },
       },
     );
   }
@@ -101,7 +105,7 @@ export async function runContinueMachine(
   );
   if (exitCode !== 0) {
     const message = capturedErrors[0] ?? capturedLines[0] ?? "Continue failed.";
-    throw new CliCommandError(classifyContinueFailure(message), message, {
+    throw new CliCommandError("continue_failed", message, {
       details: { runDir: resolvedRun.runDir },
     });
   }
@@ -111,22 +115,6 @@ export async function runContinueMachine(
     runDir: resolvedRun.runDir,
     status: statusFromEvents(events),
   });
-}
-
-function classifyContinueFailure(message: string): string {
-  if (message.includes("Run is not waiting")) {
-    return "run_not_waiting";
-  }
-  if (message.includes("no workflow.started")) {
-    return "run_not_continuable";
-  }
-  if (message.includes("Workflow not found")) {
-    return "workflow_not_found";
-  }
-  if (message.includes("Pending wait")) {
-    return "wait_not_answerable";
-  }
-  return "continue_failed";
 }
 
 export async function continueWaitingRun(
@@ -149,8 +137,11 @@ export async function continueWaitingRun(
   const events = await readEventsForRun(resolvedRun.runDir);
   const startedEvent = events.find((event) => event.type === "workflow.started");
   if (!startedEvent) {
-    context.io.writeError(`Run has no workflow.started event: ${resolvedRun.runDir}`);
-    return 1;
+    throw new CliCommandError(
+      "run_not_continuable",
+      `Run has no workflow.started event: ${resolvedRun.runDir}`,
+      { details: { runDir: resolvedRun.runDir } },
+    );
   }
 
   const answeredBranches = await findAnsweredParallelBranches(resolvedRun.runDir, events);
@@ -161,19 +152,26 @@ export async function continueWaitingRun(
   if (answeredBranches.length === 0) {
     const pendingWait = findLatestPendingWait(events);
     if (!pendingWait) {
-      context.io.writeError(
+      throw new CliCommandError(
+        "run_not_waiting",
         `Run is not waiting: ${resolvedRun.runDir}. If this run failed, was cancelled, or was interrupted mid-step, recover with: trailstep retry <workflow-ref> <runName>`,
+        { details: { runDir: resolvedRun.runDir } },
       );
-      return 1;
     }
 
     if (!isCheckWait(pendingWait)) {
       const answerFile = readWaitAnswerFile(pendingWait);
       if (!answerFile) {
-        context.io.writeError(
+        throw new CliCommandError(
+          "wait_not_answerable",
           `Pending wait ${String(pendingWait.payload.waitId ?? "<missing>")} has no answer artifact.`,
+          {
+            details: {
+              runDir: resolvedRun.runDir,
+              waitId: pendingWait.payload.waitId,
+            },
+          },
         );
-        return 1;
       }
 
       try {
@@ -196,10 +194,11 @@ export async function continueWaitingRun(
   const workflowRef =
     (await readRunWorkflowRef(resolvedRun.runDir)) ?? readWorkflowRef(startedEvent);
   if (!workflowRef) {
-    context.io.writeError(
+    throw new CliCommandError(
+      "continue_failed",
       `Run ${basename(resolvedRun.runDir)} does not record a workflowRef and cannot be continued.`,
+      { details: { runDir: resolvedRun.runDir } },
     );
-    return 1;
   }
 
   const projectConfig = await loadTrailStepProjectConfig(projectRoot, {
@@ -213,10 +212,11 @@ export async function continueWaitingRun(
     homeDir: workspace.homeDir,
   });
   if (!resolvedWorkflow) {
-    context.io.writeError(
+    throw new CliCommandError(
+      "workflow_not_found",
       `Workflow not found for continue: ${workflowRef}. Run trailstep workflows to see available workflows.`,
+      { details: { runDir: resolvedRun.runDir, workflowRef } },
     );
-    return 1;
   }
 
   const terminalEventLogger = createTerminalEventLogger(context.io);
@@ -239,6 +239,11 @@ export async function continueWaitingRun(
     ...(trailstepConfig === undefined ? {} : { trailstepConfig }),
     continue: { runDir: resolvedRun.runDir },
   });
+
+  const compositionError = compositionFailureForResult(result, resolvedWorkflow.composition);
+  if (compositionError !== undefined) {
+    throw compositionError;
+  }
 
   if (result.status === "success") {
     context.io.writeLine(
@@ -265,10 +270,11 @@ export async function continueWaitingRun(
     return 0;
   }
 
-  context.io.writeError(
+  throw new CliCommandError(
+    "continue_failed",
     `Continue failed: ${resolvedWorkflow.id} at ${result.runDir}: ${result.failure.message}`,
+    { details: { runDir: resolvedRun.runDir } },
   );
-  return 1;
 }
 
 function isCheckWait(event: Event): boolean {

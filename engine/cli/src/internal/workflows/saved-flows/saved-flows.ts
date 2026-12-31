@@ -21,6 +21,7 @@ export {
   stageOutputStatusFailure,
 } from "./composition-failure.js";
 export {
+  assertNoSavedFlowCycles,
   assertSafeSavedFlowName,
   parseSavedFlowDescriptor,
   type SavedFlowDescriptorContext,
@@ -56,6 +57,7 @@ export {
   savedFlowInvalidError,
 } from "./saved-flow-types.js";
 export {
+  assertSavedFlowSaveCycleFree,
   listSavedFlows,
   loadSavedFlow,
   type SavedFlowStoreEntry,

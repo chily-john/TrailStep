@@ -82,6 +82,35 @@ describe("loadSurfaceContract", () => {
     }
   });
 
+  it("returns a typed invalid failure for malformed tcp readiness URLs instead of throwing", async () => {
+    const root = tmpProject("trailstep-surface-bad-tcp-");
+    await writeAt(
+      root,
+      SURFACE_CONTRACT_PATH,
+      JSON.stringify({
+        schemaVersion: 1,
+        surfaces: {
+          web: {
+            kind: "web",
+            launch: { command: ["node", "server.mjs"] },
+            readiness: { kind: "tcp", url: "tcp://[" },
+          },
+        },
+      }),
+    );
+    const result = await loadSurfaceContract({ projectDirectory: root, stepId: STEP_ID });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.failure.code).toBe(SURFACE_CONTRACT_FAILURE_CODES.invalid);
+      expect(result.failure.details).toMatchObject({
+        path: SURFACE_CONTRACT_PATH,
+        stepId: STEP_ID,
+        field: "surfaces.web.readiness.url",
+        reason: "invalid_url",
+      });
+    }
+  });
+
   it("fails closed with contract_unreadable when the contract path cannot be read", async () => {
     const root = tmpProject("trailstep-surface-unreadable-");
     await mkdir(join(root, SURFACE_CONTRACT_PATH), { recursive: true });

@@ -8,7 +8,9 @@ export const SURFACE_CONTRACT_SUPPORTED_VERSIONS = [1] as const;
 export const SURFACE_CONTRACT_LIMITS = {
   maxSurfaces: 5,
   maxDriveScenarios: 10,
+  maxSimulations: 5,
   maxSimulationSizes: 3,
+  maxArtifactExpectations: 10,
   maxArgvLength: 64,
   maxArgLength: 4_096,
   maxEnvEntries: 32,

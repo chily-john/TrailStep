@@ -1,3 +1,5 @@
+import { isAbsolute, relative, resolve } from "node:path";
+
 import type { ManagedCommandResult } from "@trailstep/authoring";
 import { runManagedCommand } from "@trailstep/authoring";
 
@@ -12,13 +14,63 @@ export interface SurfaceCommandExecutionResult extends ManagedCommandResult {
   readonly spawnError?: string;
 }
 
-/** Quotes an argv vector for prompt/check display without changing what was executed. */
-export function formatArgv(argv: readonly string[]): string {
-  return argv
-    .map((arg) =>
-      /^[A-Za-z0-9_./:@%+=,-]+$/u.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`,
-    )
-    .join(" ");
+/** Resolves a contract path against its base, leaving absolute values absolute. */
+export function resolveAgainstCwd(cwd: string, value: string): string {
+  return isAbsolute(value) ? value : resolve(cwd, value);
+}
+
+/** True when `candidate` is the same as or nested under `root`. */
+export function isPathWithin(root: string, candidate: string): boolean {
+  const rel = relative(root, candidate);
+  return rel.length === 0 || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/** Resolves a path and returns it only when it stays inside one of `allowedRoots`. */
+export function resolveContainedPath(
+  cwd: string,
+  value: string,
+  allowedRoots: readonly string[],
+): string | undefined {
+  const candidate = resolveAgainstCwd(cwd, value);
+  return allowedRoots.some((root) => isPathWithin(root, candidate)) ? candidate : undefined;
+}
+
+export type TimeoutOutcome<T> =
+  | { readonly status: "fulfilled"; readonly value: T }
+  | { readonly status: "rejected"; readonly reason: unknown }
+  | { readonly status: "timedOut" };
+
+/** Races a promise against a bounded cleanup budget, preserving its outcome. */
+export function withCleanupTimeout<T>(promise: Promise<T>, ms: number): Promise<TimeoutOutcome<T>> {
+  return new Promise((resolveTimeout) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolveTimeout({ status: "timedOut" });
+    }, ms);
+    timer.unref?.();
+    promise.then(
+      (value) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolveTimeout({ status: "fulfilled", value });
+      },
+      (reason: unknown) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolveTimeout({ status: "rejected", reason });
+      },
+    );
+  });
 }
 
 export function substitutePlaceholders(

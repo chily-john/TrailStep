@@ -1,15 +1,17 @@
 import { access, mkdir, mkdtemp, readdir, rm, rmdir } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { type ManagedCommandResult, startManagedProcess } from "@trailstep/authoring";
-import type { SurfaceDefinition } from "../surface-contract/surface-contract.js";
+import { formatArgv, type SurfaceDefinition } from "../surface-contract/surface-contract.js";
 import { inferMediaType, scanSurfaceArtifacts } from "./artifacts.js";
 import {
   clipOutput,
   executeSurfaceCommand,
-  formatArgv,
+  isPathWithin,
+  resolveContainedPath,
   substituteArgv,
   substitutePlaceholders,
+  withCleanupTimeout,
 } from "./command-executor.js";
 import {
   type ResolvedSurfaceValidationLimits,
@@ -37,14 +39,7 @@ interface SurfaceResult {
   readonly artifacts: SurfaceArtifact[];
 }
 
-function resolveAgainstCwd(cwd: string, value: string): string {
-  return isAbsolute(value) ? value : resolve(cwd, value);
-}
-
-function isInside(root: string, candidate: string): boolean {
-  const rel = relative(root, candidate);
-  return rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
-}
+const CLEANUP_TIMEOUT_MS = 7_000;
 
 function clipText(value: string, limit: number): string {
   return value.length <= limit ? value : value.slice(0, limit);
@@ -115,7 +110,8 @@ async function runSurface(options: {
   const findings: SurfaceFinding[] = [];
   const commands: MutableCommandRecord[] = [];
   const artifacts: SurfaceArtifact[] = [];
-  const cwd = resolve(projectRoot, surface.cwd);
+  const projectRootResolved = resolve(projectRoot);
+  const cwd = resolve(projectRootResolved, surface.cwd);
   const surfaceTimeout = surface.timeoutMs ?? limits.defaultTimeoutMs;
   const port = surface.launch === undefined ? undefined : await allocateLoopbackPort();
   await mkdir(options.validationBase, { recursive: true });
@@ -124,15 +120,45 @@ async function runSurface(options: {
   const tempDir = join(surfaceRoot, "tmp");
   await mkdir(artifactsDir, { recursive: true });
   await mkdir(tempDir, { recursive: true });
+  const allowedRoots = [projectRootResolved, artifactsDir, tempDir];
   const vars = { port: port === undefined ? "" : String(port), artifacts: artifactsDir };
   let handle: ReturnType<typeof startManagedProcess> | undefined;
   let launchPassed = false;
   let launchRecord: MutableCommandRecord | undefined;
   let stopSurface = false;
+  let artifactScanDir: string | undefined = artifactsDir;
+  let failure: unknown;
   const metricArtifacts: { readonly name: string; readonly path: string }[] = [];
 
   try {
-    if (surface.launch !== undefined) {
+    if (!isPathWithin(projectRootResolved, cwd)) {
+      findings.push(finding(`Surface "${surfaceId}" cwd resolves outside the project root.`));
+      checks.push(check(`cwd ${surface.cwd}`, false, "", limits.outputExcerptLimit));
+      stopSurface = true;
+    }
+    if (surface.artifacts?.dir !== undefined) {
+      const resolvedDir = resolveContainedPath(
+        cwd,
+        substitutePlaceholders(surface.artifacts.dir, vars),
+        allowedRoots,
+      );
+      if (resolvedDir === undefined) {
+        findings.push(
+          finding(
+            `Surface "${surfaceId}" artifacts.dir resolves outside the project and scratch artifacts directories.`,
+          ),
+        );
+        checks.push(
+          check(`artifacts.dir ${surface.artifacts.dir}`, false, "", limits.outputExcerptLimit),
+        );
+        artifactScanDir = undefined;
+        stopSurface = true;
+      } else {
+        artifactScanDir = resolvedDir;
+      }
+    }
+
+    if (!stopSurface && surface.launch !== undefined) {
       const argv = substituteArgv(surface.launch.command, vars);
       const launchEnv: Record<string, string> = {};
       for (const [key, value] of Object.entries(surface.launch.env ?? {})) {
@@ -170,6 +196,7 @@ async function runSurface(options: {
             cwd,
             vars,
             timeoutMs,
+            allowedRoots,
           });
           launchPassed = outcome.ready;
           if (!outcome.ready) {
@@ -211,8 +238,10 @@ async function runSurface(options: {
           scenario.expect?.stdoutPattern === undefined
             ? undefined
             : substitutePlaceholders(scenario.expect.stdoutPattern, vars);
+        // Drive stdout expectations match result.stdout only; stderr never
+        // satisfies a stdout pattern.
         const stdoutOk =
-          expectedPattern === undefined || patternMatches(expectedPattern, result.output);
+          expectedPattern === undefined || patternMatches(expectedPattern, result.stdout);
         const passed =
           result.spawnError === undefined &&
           !result.timedOut &&
@@ -269,13 +298,34 @@ async function runSurface(options: {
         for (const size of sizes) {
           const argv = simulationArgv(simulation, size, vars);
           const command = formatArgv(argv);
-          const metricsPath =
+          const rawMetricsPath =
             simulation.metricsPath === undefined
               ? undefined
-              : resolveAgainstCwd(cwd, substitutePlaceholders(simulation.metricsPath, vars));
+              : substitutePlaceholders(simulation.metricsPath, vars);
+          const metricsPath =
+            rawMetricsPath === undefined
+              ? undefined
+              : resolveContainedPath(cwd, rawMetricsPath, allowedRoots);
+          if (rawMetricsPath !== undefined && metricsPath === undefined) {
+            findings.push(
+              finding(
+                `Surface "${surfaceId}" simulation "${simulation.id}" metricsPath resolves outside the project and scratch artifacts directories.`,
+              ),
+            );
+            checks.push(
+              check(
+                `metricsPath ${simulation.metricsPath ?? ""}`,
+                false,
+                "",
+                limits.outputExcerptLimit,
+              ),
+            );
+            stopSurface = true;
+            break;
+          }
           if (
             metricsPath !== undefined &&
-            (isInside(artifactsDir, metricsPath) || isInside(tempDir, metricsPath))
+            (isPathWithin(artifactsDir, metricsPath) || isPathWithin(tempDir, metricsPath))
           ) {
             await mkdir(dirname(metricsPath), { recursive: true });
           }
@@ -361,67 +411,121 @@ async function runSurface(options: {
         }
       }
     }
+  } catch (error) {
+    failure = error;
   } finally {
-    if (handle !== undefined) {
-      await handle.terminate();
-      let result: ManagedCommandResult | undefined;
-      try {
-        result = await handle.waitForExit();
-      } catch {
-        result = undefined;
+    let cleanupFailure: unknown;
+    let hasCleanupFailure = false;
+    try {
+      if (handle !== undefined) {
+        const terminated = await withCleanupTimeout(
+          handle.terminate().then(() => undefined),
+          CLEANUP_TIMEOUT_MS,
+        );
+        if (terminated.status === "rejected") {
+          hasCleanupFailure = true;
+          cleanupFailure = terminated.reason;
+        } else if (terminated.status === "timedOut") {
+          hasCleanupFailure = true;
+          cleanupFailure = new Error(`Surface "${surfaceId}" termination timed out.`);
+        } else {
+          let result: ManagedCommandResult | undefined;
+          const exited = await withCleanupTimeout(handle.waitForExit(), CLEANUP_TIMEOUT_MS);
+          if (exited.status === "fulfilled") {
+            result = exited.value;
+          }
+          if (launchRecord !== undefined) {
+            launchRecord.passed = launchPassed;
+            launchRecord.exitCode = result?.exitCode ?? null;
+            launchRecord.signal = result?.signal ?? null;
+            launchRecord.timedOut = result?.timedOut ?? false;
+            launchRecord.aborted = result?.aborted ?? false;
+            const excerpt = clipOutput(result?.output ?? "", limits.outputExcerptLimit);
+            if (excerpt.length > 0) {
+              launchRecord.outputExcerpt = excerpt;
+            }
+          }
+        }
       }
-      if (launchRecord !== undefined) {
-        launchRecord.passed = launchPassed;
-        launchRecord.exitCode = result?.exitCode ?? null;
-        launchRecord.signal = result?.signal ?? null;
-        launchRecord.timedOut = result?.timedOut ?? false;
-        launchRecord.aborted = result?.aborted ?? false;
-        const excerpt = clipOutput(result?.output ?? "", limits.outputExcerptLimit);
-        if (excerpt.length > 0) {
-          launchRecord.outputExcerpt = excerpt;
+      if (!hasCleanupFailure && artifactScanDir !== undefined) {
+        const scannedOutcome = await withCleanupTimeout(
+          scanSurfaceArtifacts({
+            surfaceId,
+            artifactsDir: artifactScanDir,
+            spec: surface.artifacts,
+          }),
+          CLEANUP_TIMEOUT_MS,
+        );
+        if (scannedOutcome.status === "rejected") {
+          hasCleanupFailure = true;
+          cleanupFailure = scannedOutcome.reason;
+        } else if (scannedOutcome.status === "timedOut") {
+          hasCleanupFailure = true;
+          cleanupFailure = new Error(`Surface "${surfaceId}" artifact scan timed out.`);
+        } else {
+          const scanned = scannedOutcome.value;
+          artifacts.push(...scanned.artifacts);
+          findings.push(...scanned.findings);
+          for (const metric of metricArtifacts) {
+            if (!artifacts.some((artifact) => artifact.path === metric.path)) {
+              artifacts.push({
+                name: metric.name,
+                path: metric.path,
+                mediaType: inferMediaType(metric.path),
+              });
+            }
+          }
+          if (options.notifyArtifact !== undefined) {
+            const notifyArtifact = options.notifyArtifact;
+            const notified = await withCleanupTimeout(
+              (async () => {
+                for (const artifact of artifacts) {
+                  await notifyArtifact(artifact.name, {
+                    path: artifact.path,
+                    mediaType: artifact.mediaType,
+                  });
+                }
+              })(),
+              CLEANUP_TIMEOUT_MS,
+            );
+            if (notified.status === "rejected") {
+              hasCleanupFailure = true;
+              cleanupFailure = notified.reason;
+            } else if (notified.status === "timedOut") {
+              hasCleanupFailure = true;
+              cleanupFailure = new Error(`Surface "${surfaceId}" artifact notification timed out.`);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      hasCleanupFailure = true;
+      cleanupFailure = error;
+    } finally {
+      try {
+        await rm(tempDir, { recursive: true, force: true });
+      } finally {
+        try {
+          let remaining: string[] = [];
+          try {
+            remaining = await readdir(artifactsDir);
+          } catch {
+            remaining = [];
+          }
+          if (remaining.length === 0) {
+            await rm(surfaceRoot, { recursive: true, force: true });
+          }
+        } finally {
+          await rmdir(options.validationBase).catch(() => undefined);
         }
       }
     }
-    const artifactSpec = surface.artifacts;
-    const scanDir =
-      artifactSpec?.dir === undefined
-        ? artifactsDir
-        : resolveAgainstCwd(cwd, substitutePlaceholders(artifactSpec.dir, vars));
-    const scanned = await scanSurfaceArtifacts({
-      surfaceId,
-      artifactsDir: scanDir,
-      spec: artifactSpec,
-    });
-    artifacts.push(...scanned.artifacts);
-    findings.push(...scanned.findings);
-    for (const metric of metricArtifacts) {
-      if (!artifacts.some((artifact) => artifact.path === metric.path)) {
-        artifacts.push({
-          name: metric.name,
-          path: metric.path,
-          mediaType: inferMediaType(metric.path),
-        });
-      }
+    if (hasCleanupFailure && failure === undefined) {
+      failure = cleanupFailure;
     }
-    if (options.notifyArtifact !== undefined) {
-      for (const artifact of artifacts) {
-        await options.notifyArtifact(artifact.name, {
-          path: artifact.path,
-          mediaType: artifact.mediaType,
-        });
-      }
-    }
-    await rm(tempDir, { recursive: true, force: true });
-    let remaining: string[] = [];
-    try {
-      remaining = await readdir(artifactsDir);
-    } catch {
-      remaining = [];
-    }
-    if (remaining.length === 0) {
-      await rm(surfaceRoot, { recursive: true, force: true });
-    }
-    await rmdir(options.validationBase).catch(() => undefined);
+  }
+  if (failure !== undefined) {
+    throw failure;
   }
   return { checks, findings, commands, artifacts };
 }
@@ -436,7 +540,7 @@ export async function runSurfacePlan(options: RunSurfacePlanOptions): Promise<Su
   const validationBase = join(options.scratchDir, "validation");
   await mkdir(validationBase, { recursive: true });
   const entries = Object.entries(options.contract.surfaces);
-  const results = await Promise.all(
+  const settled = await Promise.allSettled(
     entries.map(([surfaceId, surface]) =>
       runSurface({
         surfaceId,
@@ -449,6 +553,20 @@ export async function runSurfacePlan(options: RunSurfacePlanOptions): Promise<Su
       }),
     ),
   );
+  const results: SurfaceResult[] = [];
+  let failure: unknown;
+  let hasFailure = false;
+  for (const outcome of settled) {
+    if (outcome.status === "fulfilled") {
+      results.push(outcome.value);
+    } else if (!hasFailure) {
+      hasFailure = true;
+      failure = outcome.reason;
+    }
+  }
+  if (hasFailure) {
+    throw failure;
+  }
   const checks: SurfaceCheck[] = [];
   const findings: SurfaceFinding[] = [];
   const commands: SurfaceCommandRecord[] = [];

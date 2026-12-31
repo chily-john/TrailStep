@@ -18,6 +18,15 @@ const DEFAULT_MAX_BUFFER = 200_000;
 /** Marker inserted where the middle of a truncated stream was dropped. */
 const TRUNCATION_MARKER = "\n… [truncated] …\n";
 
+/** How long to wait for stdio `close` after the direct child's `exit` event. */
+const EXIT_CLOSE_GRACE_MS = 100;
+
+/** Hard bound for terminate() so cleanup can never hang forever. */
+const TERMINATE_BUDGET_MS = 5_000;
+
+/** Tighter per-phase budget passed to the shared tree-termination helper. */
+const TERMINATE_TREE_OPTIONS = { gracefulTimeoutMs: 1_000, timeoutMs: 2_000 } as const;
+
 /**
  * Streaming capture that keeps the head and tail of a stream while bounding
  * memory to roughly `max` characters. Before the cap is crossed it keeps the
@@ -113,6 +122,23 @@ function emptyOutput(): ManagedProcessOutput {
   return { stdout: "", stderr: "", output: "", truncated: false };
 }
 
+function waitWithTimeout(promise: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, Math.max(0, ms));
+    timer.unref?.();
+    promise.then(finish, finish);
+  });
+}
+
 /**
  * Spawns one argv command (no shell) without waiting for completion. The
  * returned handle owns output capture, timeout/abort tree termination and
@@ -157,6 +183,11 @@ export function startManagedProcess(request: ManagedCommandRequest): ManagedProc
   let aborted = false;
   let termination: Promise<void> | undefined;
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let closeGraceTimer: ReturnType<typeof setTimeout> | undefined;
+  let exitInfo:
+    | { readonly code: number | null; readonly signal: NodeJS.Signals | null }
+    | undefined;
+  let untracked = false;
   let resolveExit: ((result: ManagedCommandResult) => void) | undefined;
   let rejectExit: ((error: unknown) => void) | undefined;
   const exitPromise = new Promise<ManagedCommandResult>((resolve, reject) => {
@@ -167,8 +198,54 @@ export function startManagedProcess(request: ManagedCommandRequest): ManagedProc
   exitPromise.catch(() => undefined);
 
   const terminateInternal = (): Promise<void> => {
-    termination ??= terminateChildProcessTree(child).catch(() => undefined);
+    termination ??= terminateChildProcessTree(child, TERMINATE_TREE_OPTIONS).catch(() => undefined);
     return termination;
+  };
+
+  const stopControls = (): void => {
+    if (timeoutTimer !== undefined) {
+      clearTimeout(timeoutTimer);
+      timeoutTimer = undefined;
+    }
+    request.signal?.removeEventListener("abort", onAbort);
+  };
+
+  const untrackChild = (): void => {
+    if (!untracked) {
+      untracked = true;
+      untrack();
+    }
+  };
+
+  const finalizeExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    exited = true;
+    stopControls();
+    if (closeGraceTimer !== undefined) {
+      clearTimeout(closeGraceTimer);
+      closeGraceTimer = undefined;
+    }
+    untrackChild();
+    const resolveWithResult = (): void => {
+      resolveExit?.({
+        exitCode: code,
+        signal,
+        timedOut,
+        aborted,
+        stdout: stdout.text(),
+        stderr: stderr.text(),
+        output: combined.text(),
+        truncated: stdout.isTruncated || stderr.isTruncated || combined.isTruncated,
+      });
+    };
+    if (termination !== undefined) {
+      void waitWithTimeout(termination, TERMINATE_BUDGET_MS).then(resolveWithResult);
+    } else {
+      resolveWithResult();
+    }
   };
 
   const onAbort = (): void => {
@@ -193,14 +270,6 @@ export function startManagedProcess(request: ManagedCommandRequest): ManagedProc
     timeoutTimer.unref?.();
   }
 
-  const cleanup = (): void => {
-    if (timeoutTimer !== undefined) {
-      clearTimeout(timeoutTimer);
-    }
-    request.signal?.removeEventListener("abort", onAbort);
-    untrack();
-  };
-
   child.stdout?.setEncoding("utf8");
   child.stderr?.setEncoding("utf8");
   child.stdout?.on("data", (chunk: string) => {
@@ -218,31 +287,34 @@ export function startManagedProcess(request: ManagedCommandRequest): ManagedProc
     }
     settled = true;
     exited = true;
-    cleanup();
+    stopControls();
+    if (closeGraceTimer !== undefined) {
+      clearTimeout(closeGraceTimer);
+      closeGraceTimer = undefined;
+    }
+    untrackChild();
     rejectExit?.(error);
   });
-  child.once("close", (code, signal) => {
-    if (settled) {
+  child.once("exit", (code, signal) => {
+    exited = true;
+    exitInfo = { code, signal };
+    stopControls();
+    if (settled || closeGraceTimer !== undefined) {
       return;
     }
-    settled = true;
-    exited = true;
-    cleanup();
-    void (async () => {
-      if (termination !== undefined) {
-        await termination;
-      }
-      resolveExit?.({
-        exitCode: code,
-        signal,
-        timedOut,
-        aborted,
-        stdout: stdout.text(),
-        stderr: stderr.text(),
-        output: combined.text(),
-        truncated: stdout.isTruncated || stderr.isTruncated || combined.isTruncated,
-      });
-    })();
+    // A descendant that inherited our stdio keeps `close` pending forever.
+    // Wait only briefly for buffered output, then settle on the direct child's
+    // exit so waitForExit()/terminate() can never hang on the survivor.
+    closeGraceTimer = setTimeout(() => {
+      closeGraceTimer = undefined;
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finalizeExit(code, signal);
+    }, EXIT_CLOSE_GRACE_MS);
+    closeGraceTimer.unref?.();
+  });
+  child.once("close", (code, signal) => {
+    finalizeExit(exitInfo?.code ?? code, exitInfo?.signal ?? signal);
   });
 
   return {
@@ -264,11 +336,16 @@ export function startManagedProcess(request: ManagedCommandRequest): ManagedProc
       return exitPromise;
     },
     async terminate(): Promise<void> {
-      if (settled) {
-        return;
-      }
-      await terminateInternal();
-      await exitPromise.catch(() => undefined);
+      const deadline = Date.now() + TERMINATE_BUDGET_MS;
+      await waitWithTimeout(terminateInternal(), TERMINATE_BUDGET_MS);
+      const remaining = Math.max(0, deadline - Date.now());
+      await waitWithTimeout(
+        exitPromise.then(
+          () => undefined,
+          () => undefined,
+        ),
+        remaining,
+      );
     },
   };
 }

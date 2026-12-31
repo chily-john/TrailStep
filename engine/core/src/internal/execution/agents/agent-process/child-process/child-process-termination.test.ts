@@ -111,7 +111,7 @@ describe("terminateChildProcessTree", () => {
     }
   });
 
-  it("resolves within gracefulTimeoutMs when the child exits after SIGTERM", async () => {
+  it("resolves within gracefulTimeoutMs when the child exits after SIGTERM and sweeps the group", async () => {
     const child = new FakeChild({ exitsOnSignal: true });
     const groupSignals: NodeJS.Signals[] = [];
 
@@ -125,8 +125,25 @@ describe("terminateChildProcessTree", () => {
       },
     });
 
-    expect(groupSignals).toEqual(["SIGTERM"]);
+    expect(groupSignals).toEqual(["SIGTERM", "SIGKILL"]);
     expect(child.signals).toEqual([]);
+  });
+
+  it("sweeps the process group with SIGKILL even after the leader already exited", async () => {
+    const child = new FakeChild({ exitCode: 0 });
+    const groupSignals: NodeJS.Signals[] = [];
+
+    await terminateChildProcessTree(child, {
+      platform: "linux",
+      gracefulTimeoutMs: 1_000,
+      signalGroup: (_pid, signal) => {
+        groupSignals.push(signal);
+        return true;
+      },
+    });
+
+    expect(groupSignals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(child.exitListenerCalls).toBe(0);
   });
 
   it("escalates to SIGKILL when SIGTERM is ignored, then resolves", async () => {

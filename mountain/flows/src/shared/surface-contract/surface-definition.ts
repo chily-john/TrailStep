@@ -184,6 +184,9 @@ function validateLaunch(value: unknown, field: string): SurfaceLaunch {
       if (key.trim().length === 0) {
         fail(`${field}.env.${key}`, "empty_string");
       }
+      if (/[\r\n\0=]/u.test(key)) {
+        fail(`${field}.env.${key}`, "invalid_key");
+      }
       if (typeof raw !== "string") {
         fail(`${field}.env.${key}`, "wrong_type");
       }
@@ -213,7 +216,10 @@ function validateReadiness(value: unknown, field: string): SurfaceReadiness {
     if (!Object.hasOwn(record, "url")) {
       fail(`${field}.url`, "missing_required_key");
     }
-    url = expectString(record.url, `${field}.url`, { nonEmpty: true });
+    url =
+      readinessKind === "file"
+        ? validateRelativePath(record.url, `${field}.url`)
+        : expectString(record.url, `${field}.url`, { nonEmpty: true });
     if (Object.hasOwn(record, "pattern")) {
       fail(`${field}.pattern`, "not_allowed_for_kind");
     }
@@ -231,9 +237,14 @@ function validateReadiness(value: unknown, field: string): SurfaceReadiness {
     }
     if (readinessKind === "tcp") {
       const probe = url.replaceAll("{{port}}", "1").replaceAll("{{artifacts}}", "artifacts");
-      const portPart = probe.includes("://")
-        ? new URL(probe).port
-        : probe.slice(probe.lastIndexOf(":") + 1);
+      let portPart: string;
+      try {
+        portPart = probe.includes("://")
+          ? new URL(probe).port
+          : probe.slice(probe.lastIndexOf(":") + 1);
+      } catch {
+        fail(`${field}.url`, "invalid_url");
+      }
       if (!/^\d+$/u.test(portPart) || Number(portPart) <= 0) {
         fail(`${field}.url`, "invalid_url");
       }
@@ -339,6 +350,9 @@ function validateSimulations(value: unknown, field: string): readonly SurfaceSim
   if (!Array.isArray(value)) {
     fail(field, "wrong_type");
   }
+  if (value.length > SURFACE_CONTRACT_LIMITS.maxSimulations) {
+    fail(field, "above_limit");
+  }
   const ids = new Set<string>();
   return value.map((entry, index) => {
     const path = `${field}.${index}`;
@@ -393,7 +407,7 @@ function validateSimulations(value: unknown, field: string): readonly SurfaceSim
     }
     let metricsPath: string | undefined;
     if (Object.hasOwn(record, "metricsPath")) {
-      metricsPath = expectString(record.metricsPath, `${path}.metricsPath`, { nonEmpty: true });
+      metricsPath = validateRelativePath(record.metricsPath, `${path}.metricsPath`);
     }
     let timeoutMs: number | undefined;
     if (Object.hasOwn(record, "timeoutMs")) {
@@ -416,13 +430,16 @@ function validateArtifacts(value: unknown, field: string): SurfaceArtifactsSpec 
   rejectUnknown(record, ARTIFACTS_KEYS, field);
   let dir: string | undefined;
   if (Object.hasOwn(record, "dir")) {
-    dir = expectString(record.dir, `${field}.dir`, { nonEmpty: true });
+    dir = validateRelativePath(record.dir, `${field}.dir`);
   }
   if (!Object.hasOwn(record, "expect")) {
     fail(`${field}.expect`, "missing_required_key");
   }
   if (!Array.isArray(record.expect)) {
     fail(`${field}.expect`, "wrong_type");
+  }
+  if (record.expect.length > SURFACE_CONTRACT_LIMITS.maxArtifactExpectations) {
+    fail(`${field}.expect`, "above_limit");
   }
   const expect = record.expect.map((entry, index): SurfaceArtifactExpectation => {
     const path = `${field}.expect.${index}`;

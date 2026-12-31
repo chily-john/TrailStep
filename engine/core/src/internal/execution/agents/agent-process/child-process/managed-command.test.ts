@@ -365,6 +365,62 @@ setInterval(() => {}, 1000);
     }
   });
 
+  it("bounds terminate and kills a stdio-inheriting SIGTERM-ignoring descendant after leader exit", async () => {
+    const cwd = tmpDir("trailstep-managed-hostile-");
+    const pidFile = join(cwd, "grandchild.pid");
+    const readyFile = join(cwd, "grandchild.ready");
+    const grandchildScript = `
+process.on('SIGTERM', () => {});
+const fs = require('node:fs');
+fs.writeFileSync(process.argv[1], String(process.pid));
+fs.writeFileSync(process.argv[2], 'ready');
+setInterval(() => {}, 1000);
+`;
+    const hostileScript = `
+const { spawn } = require("node:child_process");
+const grandchild = spawn(
+  process.execPath,
+  ["-e", ${JSON.stringify(grandchildScript)}, ${JSON.stringify(pidFile)}, ${JSON.stringify(readyFile)}],
+  { stdio: "inherit" },
+);
+process.stdout.write("READY");
+setInterval(() => {}, 1000);
+`;
+    let grandchildPid: number | undefined;
+    const handle = startManagedProcess({
+      argv: [node, "-e", hostileScript],
+      cwd,
+      timeoutMs: 10_000,
+    });
+    try {
+      const deadline = Date.now() + 5_000;
+      while (!handle.readOutput().stdout.includes("READY") && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(handle.readOutput().stdout).toContain("READY");
+      await waitForFile(readyFile);
+      grandchildPid = Number(await waitForFile(pidFile));
+      expect(Number.isInteger(grandchildPid)).toBe(true);
+
+      const bounded = await Promise.race([
+        handle.terminate().then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3_000)),
+      ]);
+
+      expect(bounded).toBe(true);
+      expect(handle.exited).toBe(true);
+      expect(await waitForPidGone(grandchildPid)).toBe(true);
+      expect(liveChildCount()).toBe(0);
+      await expect(handle.waitForExit()).resolves.toMatchObject({
+        timedOut: false,
+        aborted: false,
+      });
+    } finally {
+      forceKillPid(handle.pid);
+      forceKillPid(grandchildPid);
+    }
+  });
+
   it("returns an already-settled handle for a pre-aborted start without spawning", async () => {
     const cwd = tmpDir("trailstep-managed-start-preaborted-");
     const marker = join(cwd, "ran.txt");

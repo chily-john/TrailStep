@@ -2,19 +2,14 @@ import { access } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
-import { isAbsolute, resolve } from "node:path";
 
 import type { ManagedCommandResult, startManagedProcess } from "@trailstep/authoring";
 import type { SurfaceReadiness } from "../surface-contract/surface-contract.js";
-import { substitutePlaceholders } from "./command-executor.js";
+import { isPathWithin, resolveAgainstCwd, substitutePlaceholders } from "./command-executor.js";
 import { VALIDATION_LIMITS } from "./limits.js";
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-
-function resolveAgainstCwd(cwd: string, value: string): string {
-  return isAbsolute(value) ? value : resolve(cwd, value);
-}
 
 export async function allocateLoopbackPort(): Promise<number> {
   return await new Promise<number>((resolvePort, rejectPort) => {
@@ -169,6 +164,8 @@ export async function waitForReadiness(options: {
   readonly cwd: string;
   readonly vars: { readonly port: string; readonly artifacts: string };
   readonly timeoutMs: number;
+  /** Runtime containment roots for file readiness (project + scratch). */
+  readonly allowedRoots?: readonly string[];
 }): Promise<ReadinessOutcome> {
   const { handle, readiness, cwd, vars } = options;
   const deadline = Date.now() + options.timeoutMs;
@@ -188,7 +185,21 @@ export async function waitForReadiness(options: {
   const url = readiness.url === undefined ? undefined : substitutePlaceholders(readiness.url, vars);
   const pattern =
     readiness.pattern === undefined ? undefined : substitutePlaceholders(readiness.pattern, vars);
-  const filePath = kind === "file" && url !== undefined ? resolveAgainstCwd(cwd, url) : undefined;
+  let filePath: string | undefined;
+  if (kind === "file" && url !== undefined) {
+    const resolved = resolveAgainstCwd(cwd, url);
+    if (
+      options.allowedRoots !== undefined &&
+      !options.allowedRoots.some((root) => isPathWithin(root, resolved))
+    ) {
+      return {
+        ready: false,
+        reason:
+          "file readiness path resolves outside the project and scratch artifacts directories",
+      };
+    }
+    filePath = resolved;
+  }
   for (;;) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
@@ -201,7 +212,9 @@ export async function waitForReadiness(options: {
     } else if (kind === "tcp" && url !== undefined) {
       ready = await probeTcp(url, probeTimeout);
     } else if (kind === "stdout" && pattern !== undefined) {
-      ready = patternMatches(pattern, handle.readOutput().output);
+      // Readiness stdout patterns match the launch's stdout stream only;
+      // stderr must never satisfy a stdout probe.
+      ready = patternMatches(pattern, handle.readOutput().stdout);
     } else if (kind === "file" && filePath !== undefined) {
       ready = await probeFile(filePath);
     }

@@ -165,6 +165,24 @@ describe("validateSurfaceContractDocument", () => {
     };
     expectInvalid(tooManyDrive, { field: "surfaces.web.drive", reason: "above_limit" });
 
+    const tooManySimulations = validDocument();
+    const sSims = tooManySimulations.surfaces as Record<string, Record<string, unknown>>;
+    sSims.web = {
+      ...sSims.web,
+      simulations: Array.from(
+        { length: SURFACE_CONTRACT_LIMITS.maxSimulations + 1 },
+        (_, index) => ({
+          id: `sim${index}`,
+          command: ["node", "sim.mjs"],
+          sizes: [1],
+        }),
+      ),
+    };
+    expectInvalid(tooManySimulations, {
+      field: "surfaces.web.simulations",
+      reason: "above_limit",
+    });
+
     const tooManySizes = validDocument();
     const s2 = tooManySizes.surfaces as Record<string, Record<string, unknown>>;
     s2.web = {
@@ -173,6 +191,25 @@ describe("validateSurfaceContractDocument", () => {
     };
     expectInvalid(tooManySizes, {
       field: "surfaces.web.simulations.0.sizes",
+      reason: "above_limit",
+    });
+
+    const tooManyArtifactExpectations = validDocument();
+    const sArtifacts = tooManyArtifactExpectations.surfaces as Record<
+      string,
+      Record<string, unknown>
+    >;
+    sArtifacts.web = {
+      ...sArtifacts.web,
+      artifacts: {
+        expect: Array.from({ length: SURFACE_CONTRACT_LIMITS.maxArtifactExpectations + 1 }, () => ({
+          kind: "log",
+          glob: "*.log",
+        })),
+      },
+    };
+    expectInvalid(tooManyArtifactExpectations, {
+      field: "surfaces.web.artifacts.expect",
       reason: "above_limit",
     });
 
@@ -240,6 +277,20 @@ describe("validateSurfaceContractDocument", () => {
       field: "surfaces.cli.readiness.url",
       reason: "invalid_url",
     });
+    for (const malformed of ["tcp://[", "http://[::1", "tcp://bad host:{{port}}"]) {
+      const result = validateSurfaceContractDocument(
+        base({ kind: "tcp", url: malformed }),
+        STEP_ID,
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.failure.code).toBe(SURFACE_CONTRACT_FAILURE_CODES.invalid);
+        expect(result.failure.details).toMatchObject({
+          field: "surfaces.cli.readiness.url",
+          reason: "invalid_url",
+        });
+      }
+    }
     expectInvalid(base({ kind: "bogus" }), {
       field: "surfaces.cli.readiness.kind",
       reason: "invalid_enum",
@@ -256,6 +307,87 @@ describe("validateSurfaceContractDocument", () => {
     const s2 = traversal.surfaces as Record<string, Record<string, unknown>>;
     s2.web = { ...s2.web, cwd: "../outside" };
     expectInvalid(traversal, { field: "surfaces.web.cwd", reason: "path_traversal" });
+
+    const absentDir = validDocument();
+    const sAbsent = absentDir.surfaces as Record<string, Record<string, unknown>>;
+    sAbsent.web = {
+      ...sAbsent.web,
+      artifacts: { dir: "/tmp/out", expect: [{ kind: "log", glob: "*.log" }] },
+    };
+    expectInvalid(absentDir, {
+      field: "surfaces.web.artifacts.dir",
+      reason: "absolute_path",
+    });
+
+    const traversalDir = validDocument();
+    const sTraversalDir = traversalDir.surfaces as Record<string, Record<string, unknown>>;
+    sTraversalDir.web = {
+      ...sTraversalDir.web,
+      artifacts: { dir: "../outside", expect: [{ kind: "log", glob: "*.log" }] },
+    };
+    expectInvalid(traversalDir, {
+      field: "surfaces.web.artifacts.dir",
+      reason: "path_traversal",
+    });
+
+    const absoluteMetrics = validDocument();
+    const sAbsMetrics = absoluteMetrics.surfaces as Record<string, Record<string, unknown>>;
+    sAbsMetrics.web = {
+      ...sAbsMetrics.web,
+      simulations: [
+        {
+          id: "bots",
+          command: ["node", "sim.mjs"],
+          sizes: [1],
+          metricsPath: "/tmp/metrics.json",
+        },
+      ],
+    };
+    expectInvalid(absoluteMetrics, {
+      field: "surfaces.web.simulations.0.metricsPath",
+      reason: "absolute_path",
+    });
+
+    const traversalMetrics = validDocument();
+    const sTraversalMetrics = traversalMetrics.surfaces as Record<string, Record<string, unknown>>;
+    sTraversalMetrics.web = {
+      ...sTraversalMetrics.web,
+      simulations: [
+        {
+          id: "bots",
+          command: ["node", "sim.mjs"],
+          sizes: [1],
+          metricsPath: "{{artifacts}}/../escape.json",
+        },
+      ],
+    };
+    expectInvalid(traversalMetrics, {
+      field: "surfaces.web.simulations.0.metricsPath",
+      reason: "path_traversal",
+    });
+
+    const fileBase = (url: unknown): Record<string, unknown> => ({
+      schemaVersion: 1,
+      surfaces: {
+        cli: {
+          kind: "cli",
+          launch: { command: ["node", "x.mjs"] },
+          readiness: { kind: "file", url },
+        },
+      },
+    });
+    expectInvalid(fileBase("/etc/passwd"), {
+      field: "surfaces.cli.readiness.url",
+      reason: "absolute_path",
+    });
+    expectInvalid(fileBase("../outside.flag"), {
+      field: "surfaces.cli.readiness.url",
+      reason: "path_traversal",
+    });
+    expectInvalid(fileBase("{{artifacts}}/../escape.flag"), {
+      field: "surfaces.cli.readiness.url",
+      reason: "path_traversal",
+    });
 
     expectInvalid(
       { schemaVersion: 1, surfaces: { "bad id": { kind: "cli" } } },
@@ -296,5 +428,20 @@ describe("validateSurfaceContractDocument", () => {
       field: "surfaces.web.artifacts.expect.0.mediaType",
       reason: "invalid_media_type",
     });
+  });
+
+  it("rejects launch env keys with newline, NUL or equals characters", () => {
+    for (const key of ["BAD=KEY", "BAD\nKEY", "BAD\rKEY", "BAD\0KEY"]) {
+      const document = validDocument();
+      const surfaces = document.surfaces as Record<string, Record<string, unknown>>;
+      surfaces.web = {
+        ...surfaces.web,
+        launch: { command: ["node", "server.mjs"], env: { [key]: "value" } },
+      };
+      expectInvalid(document, {
+        field: `surfaces.web.launch.env.${key}`,
+        reason: "invalid_key",
+      });
+    }
   });
 });

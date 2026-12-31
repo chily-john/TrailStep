@@ -41,12 +41,16 @@ const DEFAULT_GRACEFUL_TIMEOUT_MS = 1_000;
 const MIN_SETTLEMENT_BUDGET_MS = 1_000;
 const MAX_SETTLEMENT_BUDGET_MS = 5_000;
 
+function childHasExited(child: TerminableChild): boolean {
+  return (
+    (child.exitCode !== null && child.exitCode !== undefined) ||
+    (child.signalCode !== null && child.signalCode !== undefined)
+  );
+}
+
 /** Resolves when the child has exited, or immediately if it already has. */
 function waitForExit(child: TerminableChild): Promise<void> {
-  if (child.exitCode !== null && child.exitCode !== undefined) {
-    return Promise.resolve();
-  }
-  if (child.signalCode !== null && child.signalCode !== undefined) {
+  if (childHasExited(child)) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {
@@ -56,9 +60,14 @@ function waitForExit(child: TerminableChild): Promise<void> {
         return;
       }
       settled = true;
+      child.off?.("exit", done);
       resolve();
     };
     child.once("exit", done);
+    // The exit may have landed between the guard above and listener registration.
+    if (childHasExited(child)) {
+      done();
+    }
   });
 }
 
@@ -159,13 +168,15 @@ export async function terminateChildProcessTree(
     }
   }
 
-  const exitedCleanly = await Promise.race([
-    waitForExit(child).then(() => true),
-    new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => resolve(false), gracefulTimeoutMs);
-      timer.unref?.();
-    }),
-  ]);
+  const exitedCleanly = childHasExited(child)
+    ? true
+    : await Promise.race([
+        waitForExit(child).then(() => true),
+        new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => resolve(false), gracefulTimeoutMs);
+          timer.unref?.();
+        }),
+      ]);
 
   if (!exitedCleanly) {
     const killedGroup = signalGroup("SIGKILL");
@@ -177,5 +188,17 @@ export async function terminateChildProcessTree(
       }
     }
     await withTimeout(waitForExit(child), timeoutMs);
+    return;
+  }
+
+  // Even when the direct child has exited, the process group may still hold
+  // descendants that ignored SIGTERM (for example a stdio-inheriting worker).
+  // Sweep the group with SIGKILL so termination never leaves them behind.
+  if (signalled) {
+    try {
+      signalGroup("SIGKILL");
+    } catch {
+      // Group already gone.
+    }
   }
 }

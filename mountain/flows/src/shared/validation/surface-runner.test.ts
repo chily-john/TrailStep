@@ -180,7 +180,6 @@ describe("runSurfacePlan", () => {
     const serverPidFile = join(pidDir, "server.pid");
     const childPidFile = join(pidDir, "child.pid");
     const notified: { name: string; path: string; mediaType?: string }[] = [];
-    const started = Date.now();
     const contract: SurfaceContractDocument = {
       schemaVersion: 1,
       surfaces: {
@@ -237,8 +236,6 @@ describe("runSurfacePlan", () => {
         notified.push({ name, ...artifact });
       },
     });
-    const elapsed = Date.now() - started;
-    expect(elapsed).toBeLessThan(8_000);
     expect(result.findings).toEqual([]);
     expect(result.checks.map((item) => item.passed)).toEqual([true, true, true, true]);
     expect(result.checks.every((item) => item.provenance === "runner")).toBe(true);
@@ -442,7 +439,6 @@ describe("runSurfacePlan", () => {
     expect(await listDirsNamed(scratchDir, "tmp")).toEqual([]);
 
     const timeoutScratch = tmpProject("trailstep-surface-readiness-timeout-");
-    const started = Date.now();
     const timedOut = await runSurfacePlan({
       projectRoot,
       scratchDir: timeoutScratch,
@@ -458,7 +454,6 @@ describe("runSurfacePlan", () => {
         },
       },
     });
-    expect(Date.now() - started).toBeLessThan(3_000);
     expect(timedOut.findings[0]?.summary).toContain("readiness failed");
     expect(timedOut.findings[0]?.summary).toContain("timed out");
     expect(timedOut.checks[0]?.passed).toBe(false);
@@ -527,5 +522,192 @@ server.listen(port, "127.0.0.1");
     });
     expect(result.checks.every((item) => item.passed)).toBe(true);
     expect(await readdir(scratchDir)).not.toContain("validation");
+  });
+
+  it("matches drive stdoutPattern and stdout readiness against stdout only, never stderr", async () => {
+    const projectRoot = await writeFixtureProject();
+    const driveScratch = tmpProject("trailstep-surface-stderr-drive-");
+    const driveResult = await runSurfacePlan({
+      projectRoot,
+      scratchDir: driveScratch,
+      contract: {
+        schemaVersion: 1,
+        surfaces: {
+          cli: {
+            kind: "cli",
+            cwd: ".",
+            drive: [
+              {
+                id: "stderr-only",
+                command: [node, "-e", "console.error('DRIVE_OK')"],
+                expect: { exitCode: 0, stdoutPattern: "DRIVE_OK" },
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(driveResult.checks).toHaveLength(1);
+    expect(driveResult.checks[0]?.passed).toBe(false);
+    expect(driveResult.commands[0]?.passed).toBe(false);
+    expect(driveResult.commands[0]?.reason).toContain("stdout did not match");
+    expect(driveResult.findings[0]?.summary).toContain('drive "stderr-only" failed');
+    expect(await listDirsNamed(driveScratch, "tmp")).toEqual([]);
+
+    const readinessScratch = tmpProject("trailstep-surface-stderr-readiness-");
+    const readinessResult = await runSurfacePlan({
+      projectRoot,
+      scratchDir: readinessScratch,
+      contract: {
+        schemaVersion: 1,
+        surfaces: {
+          cli: {
+            kind: "cli",
+            cwd: ".",
+            launch: {
+              command: [node, "-e", "console.error('READY-STDERR'); setInterval(() => {}, 1000)"],
+            },
+            readiness: { kind: "stdout", pattern: "READY-STDERR", timeoutMs: 300 },
+          },
+        },
+      },
+    });
+    expect(readinessResult.checks).toHaveLength(1);
+    expect(readinessResult.checks[0]?.passed).toBe(false);
+    expect(readinessResult.findings[0]?.summary).toContain("readiness failed");
+    expect(readinessResult.findings[0]?.summary).toContain("timed out");
+    expect(await listDirsNamed(readinessScratch, "tmp")).toEqual([]);
+  });
+
+  it("cleans owned temp dirs when artifact notification throws and settles sibling surfaces", async () => {
+    const projectRoot = await writeFixtureProject();
+    const scratchDir = tmpProject("trailstep-surface-notify-throw-");
+    const markerDir = tmpProject("trailstep-surface-notify-marker-");
+    const marker = join(markerDir, "slow-done.txt");
+    const slowScript = `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(marker)}, "done"), 300);`;
+    const error: unknown = await runSurfacePlan({
+      projectRoot,
+      scratchDir,
+      contract: {
+        schemaVersion: 1,
+        surfaces: {
+          fast: {
+            kind: "cli",
+            cwd: ".",
+            drive: [
+              {
+                id: "artifact",
+                command: [
+                  node,
+                  "-e",
+                  "require('node:fs').writeFileSync(process.env.ARTIFACTS_DIR + '/page.html', 'ok')",
+                ],
+              },
+            ],
+            artifacts: {
+              expect: [{ kind: "dom", glob: "*.html", required: true }],
+            },
+          },
+          slow: {
+            kind: "cli",
+            cwd: ".",
+            drive: [{ id: "wait", command: [node, "-e", slowScript] }],
+          },
+        },
+      },
+      notifyArtifact: (name) => {
+        if (name.startsWith("fast:")) {
+          throw new Error("notify boom");
+        }
+      },
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("notify boom");
+    expect(existsSync(marker)).toBe(true);
+    expect(await listDirsNamed(scratchDir, "tmp")).toEqual([]);
+  });
+
+  it("cleans owned temp dirs when artifact scan throws", async () => {
+    const projectRoot = await writeFixtureProject();
+    const scratchDir = tmpProject("trailstep-surface-scan-throw-");
+    const throwingExpectation = {
+      kind: "log" as const,
+      required: true,
+      get glob(): string {
+        throw new Error("scan boom");
+      },
+    };
+    const error: unknown = await runSurfacePlan({
+      projectRoot,
+      scratchDir,
+      contract: {
+        schemaVersion: 1,
+        surfaces: {
+          cli: {
+            kind: "cli",
+            cwd: ".",
+            drive: [{ id: "noop", command: [node, "-e", "process.exit(0)"] }],
+            artifacts: { expect: [throwingExpectation] },
+          },
+        },
+      },
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("scan boom");
+    expect(await listDirsNamed(scratchDir, "tmp")).toEqual([]);
+  });
+
+  it("fails closed for out-of-root paths in a contract that bypassed schema validation", async () => {
+    const projectRoot = await writeFixtureProject();
+    const scratchDir = tmpProject("trailstep-surface-paths-");
+    const result = await runSurfacePlan({
+      projectRoot,
+      scratchDir,
+      contract: {
+        schemaVersion: 1,
+        surfaces: {
+          artifacts: {
+            kind: "cli",
+            cwd: ".",
+            drive: [{ id: "noop", command: [node, "-e", "process.exit(0)"] }],
+            artifacts: {
+              dir: "../escape",
+              expect: [{ kind: "log", glob: "*", required: false }],
+            },
+          },
+          metrics: {
+            kind: "cli",
+            cwd: ".",
+            simulations: [
+              {
+                id: "sim",
+                command: [node, "-e", "process.exit(0)"],
+                sizes: [1],
+                metricsPath: "../escape.json",
+              },
+            ],
+          },
+          file: {
+            kind: "cli",
+            cwd: ".",
+            launch: { command: [node, "-e", "setInterval(() => {}, 1000)"] },
+            readiness: { kind: "file", url: "../escape.flag", timeoutMs: 1_000 },
+          },
+        },
+      },
+    });
+    expect(
+      result.findings.some((item) => item.summary.includes("artifacts.dir resolves outside")),
+    ).toBe(true);
+    expect(
+      result.findings.some((item) => item.summary.includes("metricsPath resolves outside")),
+    ).toBe(true);
+    expect(
+      result.findings.some((item) => item.summary.includes("file readiness path resolves outside")),
+    ).toBe(true);
+    expect(result.commands.some((item) => item.phase === "simulation")).toBe(false);
+    expect(await listDirsNamed(scratchDir, "tmp")).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 export { type LoadSurfaceContractOptions, loadSurfaceContract } from "./load.js";
-export { surfaceContractSection } from "./render.js";
+export { formatArgv, surfaceContractSection } from "./render.js";
 export { validateSurfaceContractDocument } from "./schema.js";
 export type {
   ArtifactKind,

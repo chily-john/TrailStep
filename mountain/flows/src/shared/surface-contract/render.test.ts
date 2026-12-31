@@ -142,4 +142,31 @@ describe("surfaceContractSection", () => {
     expect(text).toContain("artifacts dir: `{{artifacts}}`");
     expect(text).toContain("screenshot `*.png` (image/png) required");
   });
+
+  it("sanitizes control characters and code-span delimiters in rendered values", () => {
+    const dirty: SurfaceContractDocument = {
+      schemaVersion: 1,
+      surfaces: {
+        "web`inject": {
+          kind: "web",
+          cwd: ".",
+          launch: {
+            command: ["node", "arg\nwith\u0000controls"],
+            env: { "BAD\n`KEY`": "secret-value" },
+          },
+          readiness: { kind: "http", url: "http://127.0.0.1:{{port}}/\n`x`" },
+        },
+      },
+    };
+    const text = surfaceContractSection(dirty);
+    expect(text).not.toContain("arg\nwith");
+    expect(text).not.toContain("\u0000");
+    expect(text).not.toContain("BAD\n");
+    expect(text).not.toContain("web`inject");
+    // The value cannot add a markdown line or close a rendered code span.
+    expect(text).toContain("### Surface `web'inject` (web)");
+    expect(text).toContain("- launch env keys: BAD 'KEY'");
+    expect(text).toContain("http://127.0.0.1:{{port}}/ 'x'");
+    expect(text.split("\n").every((line) => !line.includes("\u0000"))).toBe(true);
+  });
 });

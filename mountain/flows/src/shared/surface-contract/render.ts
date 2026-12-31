@@ -6,7 +6,8 @@ import type {
   SurfaceSimulation,
 } from "./surface-contract.types.js";
 
-function quoteArgv(argv: readonly string[]): string {
+/** Quotes an argv vector for prompt/check display without changing what was executed. */
+export function formatArgv(argv: readonly string[]): string {
   return argv
     .map((arg) =>
       /^[A-Za-z0-9_./:@%+=,-]+$/u.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`,
@@ -14,12 +15,35 @@ function quoteArgv(argv: readonly string[]): string {
     .join(" ");
 }
 
+/**
+ * Keeps one rendered contract value on a single prompt line and stops a value
+ * from breaking out of its markdown code span.
+ */
+function sanitize(value: string): string {
+  let result = "";
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) {
+      result += " ";
+    } else if (char === "`") {
+      result += "'";
+    } else {
+      result += char;
+    }
+  }
+  return result;
+}
+
+function renderArgv(argv: readonly string[]): string {
+  return formatArgv(argv.map(sanitize));
+}
+
 function readinessLine(readiness: SurfaceReadiness): string {
   const target = readiness.url ?? readiness.pattern ?? "";
-  const suffix = target.length > 0 ? ` ${target}` : "";
+  const suffix = target.length > 0 ? ` ${sanitize(target)}` : "";
   const timeout =
     readiness.timeoutMs === undefined ? "" : ` (timeout ${String(readiness.timeoutMs)}ms)`;
-  return `${readiness.kind}${suffix}${timeout}`;
+  return `${sanitize(readiness.kind)}${suffix}${timeout}`;
 }
 
 function driveLine(scenario: SurfaceDriveScenario): string {
@@ -29,32 +53,38 @@ function driveLine(scenario: SurfaceDriveScenario): string {
     expectations.push(`exit ${String(expect.exitCode)}`);
   }
   if (expect?.stdoutPattern !== undefined) {
-    expectations.push(`stdout /${expect.stdoutPattern}/`);
+    expectations.push(`stdout /${sanitize(expect.stdoutPattern)}/`);
   }
   const suffix = expectations.length > 0 ? ` (expect ${expectations.join(", ")})` : "";
   const timeout = scenario.timeoutMs === undefined ? "" : ` [${String(scenario.timeoutMs)}ms]`;
-  return `\`${scenario.id}\`: \`${quoteArgv(scenario.command)}\`${suffix}${timeout}`;
+  return `\`${sanitize(scenario.id)}\`: \`${renderArgv(scenario.command)}\`${suffix}${timeout}`;
 }
 
 function simulationLine(simulation: SurfaceSimulation): string {
   const seed =
     simulation.seedFlag === undefined || simulation.seed === undefined
       ? ""
-      : `, seed ${simulation.seedFlag} ${String(simulation.seed)}`;
-  const metrics = simulation.metricsPath === undefined ? "" : `, metrics ${simulation.metricsPath}`;
+      : `, seed ${sanitize(simulation.seedFlag)} ${String(simulation.seed)}`;
+  const metrics =
+    simulation.metricsPath === undefined ? "" : `, metrics ${sanitize(simulation.metricsPath)}`;
   const timeout =
     simulation.timeoutMs === undefined ? "" : `, timeout ${String(simulation.timeoutMs)}ms`;
-  return `\`${simulation.id}\`: \`${quoteArgv(simulation.command)}\`, sizes [${simulation.sizes.join(", ")}]${seed}${metrics}${timeout}`;
+  return `\`${sanitize(simulation.id)}\`: \`${renderArgv(simulation.command)}\`, sizes [${simulation.sizes.join(", ")}]${seed}${metrics}${timeout}`;
 }
 
 function surfaceLines(id: string, surface: SurfaceDefinition): string[] {
-  const lines = [`### Surface \`${id}\` (${surface.kind})`, `- cwd: \`${surface.cwd}\``];
+  const lines = [
+    `### Surface \`${sanitize(id)}\` (${sanitize(surface.kind)})`,
+    `- cwd: \`${sanitize(surface.cwd)}\``,
+  ];
   if (surface.timeoutMs !== undefined) {
     lines.push(`- timeout: ${String(surface.timeoutMs)}ms`);
   }
   if (surface.launch !== undefined) {
-    lines.push(`- launch: \`${quoteArgv(surface.launch.command)}\``);
-    const envKeys = Object.keys(surface.launch.env ?? {}).sort();
+    lines.push(`- launch: \`${renderArgv(surface.launch.command)}\``);
+    const envKeys = Object.keys(surface.launch.env ?? {})
+      .sort()
+      .map(sanitize);
     if (envKeys.length > 0) {
       // Render only variable names; values may hold secrets.
       lines.push(`- launch env keys: ${envKeys.join(", ")}`);
@@ -78,11 +108,11 @@ function surfaceLines(id: string, surface: SurfaceDefinition): string[] {
     }
   }
   if (surface.artifacts !== undefined) {
-    const dir = surface.artifacts.dir ?? "{{artifacts}}";
+    const dir = sanitize(surface.artifacts.dir ?? "{{artifacts}}");
     const expectations = surface.artifacts.expect.map((item) => {
-      const media = item.mediaType === undefined ? "" : ` (${item.mediaType})`;
+      const media = item.mediaType === undefined ? "" : ` (${sanitize(item.mediaType)})`;
       const required = item.required ? "required" : "optional";
-      return `${item.kind} \`${item.glob}\`${media} ${required}`;
+      return `${sanitize(item.kind)} \`${sanitize(item.glob)}\`${media} ${required}`;
     });
     lines.push(
       `- artifacts dir: \`${dir}\`` +

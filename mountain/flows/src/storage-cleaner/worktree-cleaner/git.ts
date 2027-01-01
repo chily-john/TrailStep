@@ -7,6 +7,8 @@ export type GitResult =
   | { readonly ok: true; readonly stdout: string }
   | { readonly ok: false; readonly error: string };
 
+export type GitRunner = (args: readonly string[], cwd: string) => Promise<GitResult>;
+
 export async function runGit(args: readonly string[], cwd: string): Promise<GitResult> {
   try {
     const { stdout } = await execFileAsync("git", [...args], {

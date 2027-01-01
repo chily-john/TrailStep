@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type {
   StorageCleanerReport,
@@ -9,7 +10,8 @@ import type {
 } from "@trailstep/authoring";
 import { initGitRepoInto, tmpDir, tmpProject } from "@trailstep/trailtest";
 import { describe, expect, it } from "vitest";
-import { worktreesCleaner } from "./worktree-cleaner.js";
+import { type GitResult, type GitRunner, runGit } from "./git.js";
+import { createWorktreesCleaner, worktreesCleaner } from "./worktree-cleaner.js";
 
 interface HotRunOptions {
   readonly runId: string;
@@ -101,6 +103,28 @@ function worktreeListed(repo: string, absolutePath: string): boolean {
   return git(repo, ["worktree", "list", "--porcelain"])
     .split("\n")
     .includes(`worktree ${absolutePath}`);
+}
+
+function createRunner(
+  intercept: (args: readonly string[], cwd: string) => GitResult | undefined,
+): GitRunner {
+  return async (args, cwd) => intercept(args, cwd) ?? runGit(args, cwd);
+}
+
+interface ReportParseResult {
+  readonly ok: boolean;
+  readonly reason?: string;
+}
+
+async function parseWithCoreContract(report: StorageCleanerReport): Promise<ReportParseResult> {
+  const modulePath = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../../../engine/core/src/contracts/trailstep/storage/storage-cleaner.ts",
+  );
+  const loaded = (await import(modulePath)) as {
+    readonly parseStorageCleanerReport: (value: unknown) => ReportParseResult;
+  };
+  return loaded.parseStorageCleanerReport(report);
 }
 
 function cellStateDoc(options: {
@@ -1048,6 +1072,407 @@ describe("worktrees cleaner", () => {
     expect(repeated.actions).toEqual([]);
     expect(repeated.skipped).toEqual([]);
     expect(repeated.failures).toEqual([]);
+  });
+
+  it("keeps locked stale admin entries, blocks global prune, and is idempotent in plan and apply", async () => {
+    const repo = createRepo();
+    const lockedBranch = "trailstep/cell/locked-run-1234abcd";
+    const lockedPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/locked-run-1234abcd",
+      branch: lockedBranch,
+    });
+    git(repo, ["worktree", "lock", "--reason", "fixture lock", lockedPath]);
+    rmSync(lockedPath, { recursive: true, force: true });
+    const lockedEntry = createHotRun(repo, {
+      runId: "locked-run",
+      state: cellStateDoc({ worktreePath: lockedPath, branch: lockedBranch }),
+    });
+    const staleBranch = "trailstep/cell/locked-neighbor-1234abcd";
+    const stalePath = createStaleWorktree(repo, {
+      relativePath: ".trailstep/worktrees/locked-neighbor-1234abcd",
+      branch: staleBranch,
+    });
+    const staleEntry = createHotRun(repo, {
+      runId: "locked-neighbor",
+      state: cellStateDoc({ worktreePath: stalePath, branch: staleBranch }),
+    });
+    const entries = [lockedEntry, staleEntry];
+
+    const planOne = await worktreesCleaner(makeRequest(repo, entries, { mode: "plan" }));
+    const planTwo = await worktreesCleaner(makeRequest(repo, entries, { mode: "plan" }));
+
+    expect(planOne).toEqual(planTwo);
+    expect(planOne.actions).toEqual([]);
+    expect(planOne.actions.some((action) => action.kind === "worktree-admin-prune")).toBe(false);
+    expect(hasSkip(planOne, lockedPath, "worktree-locked")).toBe(true);
+    expect(hasSkip(planOne, stalePath, "prune-blocked-by-locked-admin-entry")).toBe(true);
+    expect(hasSkip(planOne, lockedBranch, "branch-checked-out")).toBe(true);
+    expect(hasSkip(planOne, staleBranch, "branch-checked-out")).toBe(true);
+    expect(worktreeListed(repo, lockedPath)).toBe(true);
+    expect(worktreeListed(repo, stalePath)).toBe(true);
+
+    const applyOne = await worktreesCleaner(makeRequest(repo, entries, { mode: "apply" }));
+    const applyTwo = await worktreesCleaner(makeRequest(repo, entries, { mode: "apply" }));
+
+    expect(applyOne).toEqual(applyTwo);
+    expect(applyOne.actions).toEqual([]);
+    expect(applyOne.failures).toEqual([]);
+    expect(hasSkip(applyOne, lockedPath, "worktree-locked")).toBe(true);
+    expect(hasSkip(applyOne, stalePath, "prune-blocked-by-locked-admin-entry")).toBe(true);
+    expect(hasSkip(applyOne, lockedBranch, "branch-checked-out")).toBe(true);
+    expect(worktreeListed(repo, lockedPath)).toBe(true);
+    expect(worktreeListed(repo, stalePath)).toBe(true);
+    expect(branchExists(repo, lockedBranch)).toBe(true);
+    expect(branchExists(repo, staleBranch)).toBe(true);
+  });
+
+  it("isolates git status failures per worktree and still cleans healthy targets", async () => {
+    const repo = createRepo();
+    const badBranch = "trailstep/cell/bad-status-1234abcd";
+    const badPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/bad-status-1234abcd",
+      branch: badBranch,
+    });
+    const goodBranch = "trailstep/cell/good-status-1234abcd";
+    const goodPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/good-status-1234abcd",
+      branch: goodBranch,
+    });
+    const entries = [
+      createHotRun(repo, {
+        runId: "bad-status",
+        state: cellStateDoc({ worktreePath: badPath, branch: badBranch }),
+      }),
+      createHotRun(repo, {
+        runId: "good-status",
+        state: cellStateDoc({ worktreePath: goodPath, branch: goodBranch }),
+      }),
+    ];
+    const cleaner = createWorktreesCleaner(
+      createRunner((args, cwd) =>
+        args[0] === "status" && cwd === badPath
+          ? { ok: false, error: "simulated status failure" }
+          : undefined,
+      ),
+    );
+
+    const report = await cleaner(makeRequest(repo, entries));
+
+    expect(report.failures).toEqual([
+      {
+        target: badPath,
+        message: "git status failed: simulated status failure",
+        ownerRunId: "bad-status",
+      },
+    ]);
+    expect(actionSummaries(report)).toEqual(
+      expect.arrayContaining([
+        { kind: "worktree-remove", target: goodPath },
+        { kind: "branch-delete", target: goodBranch },
+      ]),
+    );
+    expect(existsSync(badPath)).toBe(true);
+    expect(branchExists(repo, badBranch)).toBe(true);
+    expect(existsSync(goodPath)).toBe(false);
+    expect(branchExists(repo, goodBranch)).toBe(false);
+  });
+
+  it("isolates git rev-list failures per worktree and branch target while cleaning healthy targets", async () => {
+    const repo = createRepo();
+    const badBranch = "trailstep/cell/bad-rev-1234abcd";
+    const badPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/bad-rev-1234abcd",
+      branch: badBranch,
+    });
+    const goodBranch = "trailstep/cell/good-rev-1234abcd";
+    const goodPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/good-rev-1234abcd",
+      branch: goodBranch,
+    });
+    const badOrphanBranch = "trailstep/cell/bad-rev-branch-1234abcd";
+    git(repo, ["branch", badOrphanBranch]);
+    const goodOrphanBranch = "trailstep/cell/good-rev-branch-1234abcd";
+    git(repo, ["branch", goodOrphanBranch]);
+    const entries = [
+      createHotRun(repo, {
+        runId: "bad-rev",
+        state: cellStateDoc({ worktreePath: badPath, branch: badBranch }),
+      }),
+      createHotRun(repo, {
+        runId: "good-rev",
+        state: cellStateDoc({ worktreePath: goodPath, branch: goodBranch }),
+      }),
+      createHotRun(repo, { runId: "bad-rev-branch", state: {} }),
+      createHotRun(repo, { runId: "good-rev-branch", state: {} }),
+    ];
+    const failedRefs = new Set([
+      `HEAD..refs/heads/${badBranch}`,
+      `HEAD..refs/heads/${badOrphanBranch}`,
+    ]);
+    const cleaner = createWorktreesCleaner(
+      createRunner((args) =>
+        args[0] === "rev-list" && args.some((arg) => failedRefs.has(arg))
+          ? { ok: false, error: "simulated rev-list failure" }
+          : undefined,
+      ),
+    );
+
+    const report = await cleaner(makeRequest(repo, entries));
+
+    expect(report.failures).toEqual(
+      expect.arrayContaining([
+        {
+          target: badPath,
+          message: `git rev-list failed for refs/heads/${badBranch}: simulated rev-list failure`,
+          ownerRunId: "bad-rev",
+        },
+        {
+          target: badOrphanBranch,
+          message: `git rev-list failed for refs/heads/${badOrphanBranch}: simulated rev-list failure`,
+          ownerRunId: "bad-rev-branch",
+        },
+      ]),
+    );
+    expect(report.failures).toHaveLength(2);
+    expect(existsSync(badPath)).toBe(true);
+    expect(branchExists(repo, badBranch)).toBe(true);
+    expect(branchExists(repo, badOrphanBranch)).toBe(true);
+    expect(existsSync(goodPath)).toBe(false);
+    expect(branchExists(repo, goodBranch)).toBe(false);
+    expect(branchExists(repo, goodOrphanBranch)).toBe(false);
+  });
+
+  it("isolates git worktree remove failures per worktree and still cleans healthy targets", async () => {
+    const repo = createRepo();
+    const badBranch = "trailstep/cell/bad-remove-1234abcd";
+    const badPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/bad-remove-1234abcd",
+      branch: badBranch,
+    });
+    const goodBranch = "trailstep/cell/good-remove-1234abcd";
+    const goodPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/good-remove-1234abcd",
+      branch: goodBranch,
+    });
+    const entries = [
+      createHotRun(repo, {
+        runId: "bad-remove",
+        state: cellStateDoc({ worktreePath: badPath, branch: badBranch }),
+      }),
+      createHotRun(repo, {
+        runId: "good-remove",
+        state: cellStateDoc({ worktreePath: goodPath, branch: goodBranch }),
+      }),
+    ];
+    const cleaner = createWorktreesCleaner(
+      createRunner((args) =>
+        args[0] === "worktree" && args[1] === "remove" && args[2] === badPath
+          ? { ok: false, error: "simulated remove failure" }
+          : undefined,
+      ),
+    );
+
+    const report = await cleaner(makeRequest(repo, entries));
+
+    expect(report.failures).toEqual([
+      {
+        target: badPath,
+        message: "git worktree remove failed: simulated remove failure",
+        ownerRunId: "bad-remove",
+      },
+    ]);
+    expect(actionSummaries(report)).toEqual(
+      expect.arrayContaining([
+        { kind: "worktree-remove", target: goodPath },
+        { kind: "branch-delete", target: goodBranch },
+      ]),
+    );
+    expect(existsSync(badPath)).toBe(true);
+    expect(branchExists(repo, badBranch)).toBe(true);
+    expect(existsSync(goodPath)).toBe(false);
+    expect(branchExists(repo, goodBranch)).toBe(false);
+  });
+
+  it("isolates git worktree prune failures per stale candidate and still cleans healthy targets", async () => {
+    const repo = createRepo();
+    const staleBranch = "trailstep/cell/bad-prune-1234abcd";
+    const stalePath = createStaleWorktree(repo, {
+      relativePath: ".trailstep/worktrees/bad-prune-1234abcd",
+      branch: staleBranch,
+    });
+    const goodBranch = "trailstep/cell/good-prune-1234abcd";
+    const goodPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/good-prune-1234abcd",
+      branch: goodBranch,
+    });
+    const entries = [
+      createHotRun(repo, {
+        runId: "bad-prune",
+        state: cellStateDoc({ worktreePath: stalePath, branch: staleBranch }),
+      }),
+      createHotRun(repo, {
+        runId: "good-prune",
+        state: cellStateDoc({ worktreePath: goodPath, branch: goodBranch }),
+      }),
+    ];
+    const cleaner = createWorktreesCleaner(
+      createRunner((args) =>
+        args[0] === "worktree" && args[1] === "prune"
+          ? { ok: false, error: "simulated prune failure" }
+          : undefined,
+      ),
+    );
+
+    const report = await cleaner(makeRequest(repo, entries));
+
+    expect(report.failures).toEqual([
+      {
+        target: stalePath,
+        message: "git worktree prune failed: simulated prune failure",
+        ownerRunId: "bad-prune",
+      },
+    ]);
+    expect(report.actions.some((action) => action.kind === "worktree-admin-prune")).toBe(false);
+    expect(actionSummaries(report)).toEqual(
+      expect.arrayContaining([
+        { kind: "worktree-remove", target: goodPath },
+        { kind: "branch-delete", target: goodBranch },
+      ]),
+    );
+    expect(worktreeListed(repo, stalePath)).toBe(true);
+    expect(branchExists(repo, staleBranch)).toBe(true);
+    expect(existsSync(goodPath)).toBe(false);
+    expect(branchExists(repo, goodBranch)).toBe(false);
+  });
+
+  it("isolates git branch -d failures per branch and still deletes healthy branches", async () => {
+    const repo = createRepo();
+    const badBranch = "trailstep/cell/bad-delete-1234abcd";
+    git(repo, ["branch", badBranch]);
+    const goodBranch = "trailstep/cell/good-delete-1234abcd";
+    git(repo, ["branch", goodBranch]);
+    const entries = [
+      createHotRun(repo, { runId: "bad-delete", state: {} }),
+      createHotRun(repo, { runId: "good-delete", state: {} }),
+    ];
+    const cleaner = createWorktreesCleaner(
+      createRunner((args) =>
+        args[0] === "branch" && args[1] === "-d" && args[2] === badBranch
+          ? { ok: false, error: "simulated branch delete failure" }
+          : undefined,
+      ),
+    );
+
+    const report = await cleaner(makeRequest(repo, entries));
+
+    expect(report.failures).toEqual([
+      {
+        target: badBranch,
+        message: "git branch -d failed: simulated branch delete failure",
+        ownerRunId: "bad-delete",
+      },
+    ]);
+    expect(actionSummaries(report)).toEqual([{ kind: "branch-delete", target: goodBranch }]);
+    expect(branchExists(repo, badBranch)).toBe(true);
+    expect(branchExists(repo, goodBranch)).toBe(false);
+  });
+
+  it("clamps oversized apply and plan reports to the contract caps and stays parseable", async () => {
+    const repo = createRepo();
+    mkdirSync(join(repo, ".trailstep", "worktrees"), { recursive: true });
+    const managedCount = 501;
+    const unmanagedCount = 501;
+    const malformedCount = 101;
+    const ownerEntry = createHotRun(repo, { runId: "caprun", state: {} });
+    const porcelainLines: string[] = [
+      `worktree ${repo}`,
+      "HEAD 0000000000000000000000000000000000000000",
+      "branch refs/heads/main",
+      "",
+    ];
+    for (let index = 0; index < managedCount; index += 1) {
+      const dispatch = index + 1;
+      const relativePath = `.trailstep/worktrees/caprun/dispatch-${dispatch}/1-task`;
+      const branch = `trailstep/orchestrator/caprun/dispatch-${dispatch}/1-task`;
+      porcelainLines.push(
+        `worktree ${join(repo, relativePath)}`,
+        "HEAD 0000000000000000000000000000000000000000",
+        `branch refs/heads/${branch}`,
+        "prunable gitdir file points to non-existent location",
+        "",
+      );
+    }
+    const outsidePath = tmpDir("trailstep-wt-cap-outside-");
+    for (let index = 0; index < unmanagedCount; index += 1) {
+      porcelainLines.push(
+        `worktree ${outsidePath}`,
+        "HEAD 0000000000000000000000000000000000000000",
+        "",
+      );
+    }
+    const malformedEntries = Array.from({ length: malformedCount }, (_, index) =>
+      createHotRun(repo, {
+        runId: `malformed-${String(index).padStart(3, "0")}`,
+        rawRootState: "{not valid json",
+      }),
+    );
+    const entries = [ownerEntry, ...malformedEntries];
+    const listOutput = porcelainLines.join("\n");
+    const longError = `simulated prune failure ${"x".repeat(1500)}`;
+    const applyCleaner = createWorktreesCleaner(
+      createRunner((args) => {
+        if (args[0] === "worktree" && args[1] === "list") {
+          return { ok: true, stdout: listOutput };
+        }
+        if (args[0] === "for-each-ref") {
+          return { ok: true, stdout: "" };
+        }
+        if (args[0] === "worktree" && args[1] === "prune") {
+          return { ok: false, error: longError };
+        }
+        return undefined;
+      }),
+    );
+
+    const applyReport = await applyCleaner(makeRequest(repo, entries, { mode: "apply" }));
+
+    expect(applyReport.actions).toEqual([]);
+    expect(applyReport.failures).toHaveLength(100);
+    expect(applyReport.skipped).toHaveLength(500);
+    expect(applyReport.warnings).toHaveLength(100);
+    expect(applyReport.failures.every((failure) => failure.message.length <= 1000)).toBe(true);
+    expect(
+      applyReport.failures.every((failure) => failure.message.includes("simulated prune")),
+    ).toBe(true);
+    expect(applyReport.warnings.every((warning) => warning.length <= 1000)).toBe(true);
+    expect(applyReport.summary?.length).toBeLessThanOrEqual(1000);
+    expect((await parseWithCoreContract(applyReport)).ok).toBe(true);
+
+    const planCleaner = createWorktreesCleaner(
+      createRunner((args) => {
+        if (args[0] === "worktree" && args[1] === "list") {
+          return { ok: true, stdout: listOutput };
+        }
+        if (args[0] === "for-each-ref") {
+          return { ok: true, stdout: "" };
+        }
+        if (args[0] === "rev-list") {
+          return { ok: true, stdout: "0" };
+        }
+        return undefined;
+      }),
+    );
+
+    const planReport = await planCleaner(makeRequest(repo, entries, { mode: "plan" }));
+    const repeatPlan = await planCleaner(makeRequest(repo, entries, { mode: "plan" }));
+
+    expect(planReport.actions).toHaveLength(500);
+    expect(planReport.skipped).toHaveLength(500);
+    expect(planReport.failures).toEqual([]);
+    expect(planReport.warnings).toHaveLength(100);
+    expect(planReport.summary).toBe("Planned 500 action(s), skipped 500, failed 0.");
+    expect(repeatPlan).toEqual(planReport);
+    expect((await parseWithCoreContract(planReport)).ok).toBe(true);
   });
 
   it("fails closed on unknown options and non-git project roots without throwing", async () => {

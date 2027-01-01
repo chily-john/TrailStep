@@ -1,7 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 
-import { runGit } from "./git.js";
+import { type GitRunner, runGit } from "./git.js";
 
 export const CELL_BRANCH_PREFIX = "trailstep/cell/";
 export const ORCHESTRATOR_BRANCH_PREFIX = "trailstep/orchestrator/";
@@ -30,8 +30,11 @@ export type GitSnapshotResult =
   | { readonly ok: true; readonly snapshot: GitSnapshot }
   | { readonly ok: false; readonly failures: readonly GitFailure[] };
 
-export async function scanGitSnapshot(projectRoot: string): Promise<GitSnapshotResult> {
-  const worktreeList = await runGit(["worktree", "list", "--porcelain"], projectRoot);
+export async function scanGitSnapshot(
+  projectRoot: string,
+  runner: GitRunner = runGit,
+): Promise<GitSnapshotResult> {
+  const worktreeList = await runner(["worktree", "list", "--porcelain"], projectRoot);
   if (!worktreeList.ok) {
     return {
       ok: false,
@@ -61,7 +64,7 @@ export async function scanGitSnapshot(projectRoot: string): Promise<GitSnapshotR
     });
   }
 
-  const branchList = await runGit(
+  const branchList = await runner(
     [
       "for-each-ref",
       "--format=%(refname:short)",
@@ -210,10 +213,11 @@ export async function createManagedPathGuard(projectRoot: string): Promise<Manag
 
 export async function worktreeIsDirty(
   worktreePath: string,
+  runner: GitRunner = runGit,
 ): Promise<
   { readonly ok: true; readonly dirty: boolean } | { readonly ok: false; readonly message: string }
 > {
-  const status = await runGit(["status", "--porcelain"], worktreePath);
+  const status = await runner(["status", "--porcelain"], worktreePath);
   if (!status.ok) {
     return { ok: false, message: `git status failed: ${status.error}` };
   }
@@ -223,10 +227,11 @@ export async function worktreeIsDirty(
 export async function countUniqueCommits(
   projectRoot: string,
   ref: string,
+  runner: GitRunner = runGit,
 ): Promise<
   { readonly ok: true; readonly count: number } | { readonly ok: false; readonly message: string }
 > {
-  const result = await runGit(["rev-list", "--count", `HEAD..${ref}`], projectRoot);
+  const result = await runner(["rev-list", "--count", `HEAD..${ref}`], projectRoot);
   if (!result.ok) {
     return { ok: false, message: `git rev-list failed for ${ref}: ${result.error}` };
   }

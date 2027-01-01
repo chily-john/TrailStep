@@ -1,13 +1,10 @@
 import type {
   StorageCleaner,
-  StorageCleanerAction,
-  StorageCleanerFailure,
   StorageCleanerReport,
   StorageCleanerRequest,
-  StorageCleanerSkip,
 } from "@trailstep/authoring";
 
-import { runGit } from "./git.js";
+import { type GitRunner, runGit } from "./git.js";
 import {
   branchRef,
   countUniqueCommits,
@@ -25,15 +22,10 @@ import {
   resolveWorktreeOwner,
 } from "./ownership.js";
 
+import { emptyCollector, finishReport, type ReportCollector } from "./report.js";
+
 export type { GitResult } from "./git.js";
 export { runGit } from "./git.js";
-
-interface ReportCollector {
-  readonly actions: StorageCleanerAction[];
-  readonly skipped: StorageCleanerSkip[];
-  readonly failures: StorageCleanerFailure[];
-  readonly warnings: string[];
-}
 
 /**
  * TrailStep storage cleaner that reaps only eligible, proven TrailStep-managed
@@ -42,24 +34,27 @@ interface ReportCollector {
  * anything; dirty, unmerged, live, unknown, ambiguous and explicitly retained
  * work is kept and reported. Plan mode performs no mutations.
  */
-export const worktreesCleaner: StorageCleaner = async (
-  request: StorageCleanerRequest,
-): Promise<StorageCleanerReport> => {
-  const collector = emptyCollector();
-  try {
-    return await runWorktreesCleaner(request, collector);
-  } catch (error) {
-    collector.failures.push({
-      target: ".trailstep/worktrees",
-      message: `worktree cleaner failed: ${errorMessage(error)}`,
-    });
-    return finishReport(request.mode === "plan" ? "plan" : "apply", collector);
-  }
-};
+export function createWorktreesCleaner(runner: GitRunner): StorageCleaner {
+  return async (request: StorageCleanerRequest): Promise<StorageCleanerReport> => {
+    const collector = emptyCollector();
+    try {
+      return await runWorktreesCleaner(request, collector, runner);
+    } catch (error) {
+      collector.failures.push({
+        target: ".trailstep/worktrees",
+        message: `worktree cleaner failed: ${errorMessage(error)}`,
+      });
+      return finishReport(request.mode === "plan" ? "plan" : "apply", collector);
+    }
+  };
+}
+
+export const worktreesCleaner: StorageCleaner = createWorktreesCleaner(runGit);
 
 async function runWorktreesCleaner(
   request: StorageCleanerRequest,
   collector: ReportCollector,
+  runner: GitRunner,
 ): Promise<StorageCleanerReport> {
   const mode = request.mode === "plan" ? "plan" : "apply";
   const optionsProblem = validateOptions(request.options);
@@ -70,7 +65,7 @@ async function runWorktreesCleaner(
 
   const projectRoot = request.projectRoot;
   const guard = await createManagedPathGuard(projectRoot);
-  const snapshotResult = await scanGitSnapshot(projectRoot);
+  const snapshotResult = await scanGitSnapshot(projectRoot, runner);
   if (!snapshotResult.ok) {
     for (const failure of snapshotResult.failures) {
       collector.failures.push({ target: failure.target, message: failure.message });
@@ -146,6 +141,7 @@ async function runWorktreesCleaner(
     mode,
     projectRoot,
     collector,
+    runner,
   });
 
   const removedWorktreePaths = await handleWorktrees({
@@ -155,6 +151,7 @@ async function runWorktreesCleaner(
     mode,
     projectRoot,
     collector,
+    runner,
   });
 
   const detachedPaths = new Set<string>([...prunedPaths, ...removedWorktreePaths]);
@@ -166,6 +163,7 @@ async function runWorktreesCleaner(
     mode,
     projectRoot,
     collector,
+    runner,
   });
 
   return finishReport(mode, collector);
@@ -180,8 +178,10 @@ async function handleStaleAdminPrune(options: {
   readonly mode: "plan" | "apply";
   readonly projectRoot: string;
   readonly collector: ReportCollector;
+  readonly runner: GitRunner;
 }): Promise<ReadonlySet<string>> {
-  const { indexes, managedStale, managedExisting, managedFlags, projectRoot, collector } = options;
+  const { indexes, managedStale, managedExisting, managedFlags, projectRoot, collector, runner } =
+    options;
   const safeCandidates: { readonly worktree: WorktreeRecord; readonly ownerRunId: string }[] = [];
   const blockers: string[] = [];
 
@@ -223,6 +223,11 @@ async function handleStaleAdminPrune(options: {
       });
       continue;
     }
+    if (worktree.locked) {
+      blockers.push("locked");
+      collector.skipped.push({ target: worktree.path, reason: "worktree-locked", ownerRunId });
+      continue;
+    }
     safeCandidates.push({ worktree, ownerRunId });
   }
 
@@ -251,7 +256,9 @@ async function handleStaleAdminPrune(options: {
   if (blockers.length > 0) {
     const reason = blockers.includes("unmanaged")
       ? "prune-blocked-by-unmanaged-admin-entry"
-      : "prune-blocked-by-unsafe-admin-entry";
+      : blockers.includes("unsafe")
+        ? "prune-blocked-by-unsafe-admin-entry"
+        : "prune-blocked-by-locked-admin-entry";
     for (const candidate of safeCandidates) {
       collector.skipped.push({
         target: candidate.worktree.path,
@@ -274,7 +281,7 @@ async function handleStaleAdminPrune(options: {
     return new Set(safeCandidates.map((candidate) => candidate.worktree.path));
   }
 
-  const prune = await runGit(["worktree", "prune"], projectRoot);
+  const prune = await runner(["worktree", "prune"], projectRoot);
   if (!prune.ok) {
     for (const candidate of safeCandidates) {
       collector.failures.push({
@@ -303,8 +310,9 @@ async function handleWorktrees(options: {
   readonly mode: "plan" | "apply";
   readonly projectRoot: string;
   readonly collector: ReportCollector;
+  readonly runner: GitRunner;
 }): Promise<ReadonlySet<string>> {
-  const { indexes, managedExisting, snapshotWorktrees, projectRoot, collector } = options;
+  const { indexes, managedExisting, snapshotWorktrees, projectRoot, collector, runner } = options;
   const removedPaths = new Set<string>();
   for (const worktree of managedExisting) {
     const resolution = resolveWorktreeOwner(
@@ -359,7 +367,7 @@ async function handleWorktrees(options: {
         continue;
       }
     }
-    const dirty = await worktreeIsDirty(worktree.path);
+    const dirty = await worktreeIsDirty(worktree.path, runner);
     if (!dirty.ok) {
       collector.failures.push({
         target: worktree.path,
@@ -381,7 +389,7 @@ async function handleWorktrees(options: {
       });
       continue;
     }
-    const unique = await countUniqueCommits(projectRoot, ref);
+    const unique = await countUniqueCommits(projectRoot, ref, runner);
     if (!unique.ok) {
       collector.failures.push({ target: worktree.path, message: unique.message, ownerRunId });
       continue;
@@ -404,7 +412,7 @@ async function handleWorktrees(options: {
       removedPaths.add(worktree.path);
       continue;
     }
-    const removed = await runGit(["worktree", "remove", worktree.path], projectRoot);
+    const removed = await runner(["worktree", "remove", worktree.path], projectRoot);
     if (!removed.ok) {
       collector.failures.push({
         target: worktree.path,
@@ -432,9 +440,17 @@ async function handleBranches(options: {
   readonly mode: "plan" | "apply";
   readonly projectRoot: string;
   readonly collector: ReportCollector;
+  readonly runner: GitRunner;
 }): Promise<void> {
-  const { indexes, branchCandidates, snapshotWorktrees, detachedPaths, projectRoot, collector } =
-    options;
+  const {
+    indexes,
+    branchCandidates,
+    snapshotWorktrees,
+    detachedPaths,
+    projectRoot,
+    collector,
+    runner,
+  } = options;
   for (const branch of branchCandidates) {
     if (!isManagedBranchPrefix(branch)) {
       collector.skipped.push({ target: branch, reason: "unmanaged-branch-prefix" });
@@ -474,7 +490,7 @@ async function handleBranches(options: {
       collector.skipped.push({ target: branch, reason: "branch-checked-out", ownerRunId });
       continue;
     }
-    const unique = await countUniqueCommits(projectRoot, branchRef(branch));
+    const unique = await countUniqueCommits(projectRoot, branchRef(branch), runner);
     if (!unique.ok) {
       collector.failures.push({ target: branch, message: unique.message, ownerRunId });
       continue;
@@ -497,7 +513,7 @@ async function handleBranches(options: {
       });
       continue;
     }
-    const deleted = await runGit(["branch", "-d", branch], projectRoot);
+    const deleted = await runner(["branch", "-d", branch], projectRoot);
     if (!deleted.ok) {
       collector.failures.push({
         target: branch,
@@ -524,44 +540,6 @@ function validateOptions(options: unknown): string | undefined {
     return `unsupported cleaner option(s): ${keys.join(", ")}.`;
   }
   return undefined;
-}
-
-function emptyCollector(): ReportCollector {
-  return { actions: [], skipped: [], failures: [], warnings: [] };
-}
-
-function finishReport(mode: "plan" | "apply", collector: ReportCollector): StorageCleanerReport {
-  const actions = [...collector.actions].sort(
-    (left, right) =>
-      left.target.localeCompare(right.target) ||
-      left.kind.localeCompare(right.kind) ||
-      left.reason.localeCompare(right.reason) ||
-      (left.ownerRunId ?? "").localeCompare(right.ownerRunId ?? ""),
-  );
-  const skipped = [...collector.skipped].sort(
-    (left, right) =>
-      left.target.localeCompare(right.target) ||
-      left.reason.localeCompare(right.reason) ||
-      (left.ownerRunId ?? "").localeCompare(right.ownerRunId ?? ""),
-  );
-  const failures = [...collector.failures].sort(
-    (left, right) =>
-      left.target.localeCompare(right.target) ||
-      left.message.localeCompare(right.message) ||
-      (left.ownerRunId ?? "").localeCompare(right.ownerRunId ?? ""),
-  );
-  const warnings = [...new Set(collector.warnings)].sort((left, right) =>
-    left.localeCompare(right),
-  );
-  const verb = mode === "plan" ? "Planned" : "Applied";
-  return {
-    schemaVersion: 1,
-    actions,
-    skipped,
-    failures,
-    warnings,
-    summary: `${verb} ${actions.length} action(s), skipped ${skipped.length}, failed ${failures.length}.`,
-  };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

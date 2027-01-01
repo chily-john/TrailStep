@@ -42,6 +42,33 @@ export interface StorageLifecycleState {
   readonly cleaners?: Readonly<Record<string, StorageLifecycleCleanerSummary>>;
 }
 
+/**
+ * Bound the durable per-cleaner summary map to the read contract's cap. Writes
+ * deterministically keep the first sorted refs so a configuration with more
+ * cleaners cannot persist a state document that its own reader rejects.
+ */
+function boundCleanerSummaries(
+  cleaners: Readonly<Record<string, StorageLifecycleCleanerSummary>> | undefined,
+): Readonly<Record<string, StorageLifecycleCleanerSummary>> | undefined {
+  if (cleaners === undefined) {
+    return undefined;
+  }
+  const refs = Object.keys(cleaners);
+  if (refs.length <= MAX_STORAGE_LIFECYCLE_CLEANER_SUMMARIES) {
+    return cleaners;
+  }
+  const bounded: Record<string, StorageLifecycleCleanerSummary> = {};
+  for (const ref of refs
+    .sort((left, right) => left.localeCompare(right))
+    .slice(0, MAX_STORAGE_LIFECYCLE_CLEANER_SUMMARIES)) {
+    const summary = cleaners[ref];
+    if (summary !== undefined) {
+      bounded[ref] = summary;
+    }
+  }
+  return bounded;
+}
+
 /** Non-blocking lock owner record stored under `.trailstep/.storage-lifecycle.lock`. */
 export interface StorageLifecycleLockOwner {
   readonly pid: number;
@@ -196,7 +223,8 @@ export async function writeStorageLifecycleState(
 ): Promise<void> {
   const path = storageLifecycleStatePath(projectRoot);
   await mkdir(dirname(path), { recursive: true });
-  await atomicWriteJson(path, state);
+  const cleaners = boundCleanerSummaries(state.cleaners);
+  await atomicWriteJson(path, cleaners === state.cleaners ? state : { ...state, cleaners });
 }
 
 export async function readStorageLifecycleLock(

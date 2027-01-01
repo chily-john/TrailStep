@@ -499,7 +499,7 @@ async function handleBranches(options: {
       collector.skipped.push({ target: branch, reason: "branch-unmerged", ownerRunId });
       continue;
     }
-    const gate = explicitBranchGate(index, branch, projectRoot);
+    const gate = explicitBranchGate(index, projectRoot);
     if (!gate.ok) {
       collector.skipped.push({ target: branch, reason: gate.reason, ownerRunId });
       continue;

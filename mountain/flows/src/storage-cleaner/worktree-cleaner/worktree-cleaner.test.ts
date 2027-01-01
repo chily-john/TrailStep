@@ -604,6 +604,35 @@ describe("worktrees cleaner", () => {
     expect(branchExists(repo, branchRunMismatch)).toBe(true);
   });
 
+  it("retains a convention-resolved branch when the owning entry records a different explicit input branch", async () => {
+    const repo = createRepo();
+    const branch = "trailstep/cell/mismatch-run-1234abcd";
+    git(repo, ["branch", branch]);
+    const explicitBranch = "trailstep/cell/custom-1234abcd";
+    const explicitPath = addWorktree(repo, {
+      relativePath: ".trailstep/worktrees/custom-1234abcd",
+      branch: explicitBranch,
+    });
+    const entry = createHotRun(repo, {
+      runId: "mismatch-run",
+      state: cellStateDoc({
+        worktreePath: explicitPath,
+        branch: explicitBranch,
+        inputPath: ".trailstep/worktrees/custom-1234abcd",
+        inputBranch: explicitBranch,
+      }),
+    });
+
+    const report = await worktreesCleaner(makeRequest(repo, [entry]));
+
+    expect(report.failures).toEqual([]);
+    expect(hasSkip(report, branch, "explicit-branch-retained")).toBe(true);
+    expect(hasSkip(report, explicitBranch, "explicit-branch-retained")).toBe(true);
+    expect(existsSync(explicitPath)).toBe(false);
+    expect(branchExists(repo, branch)).toBe(true);
+    expect(branchExists(repo, explicitBranch)).toBe(true);
+  });
+
   it("removes a clean worktree but retains an explicit managed-prefix branch and an unmanaged-prefix branch", async () => {
     const repo = createRepo();
     const explicitBranch = "trailstep/cell/custom-1234abcd";

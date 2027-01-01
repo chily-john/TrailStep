@@ -300,28 +300,22 @@ function uniqueOwner(matches: readonly OwnershipIndex[]): OwnerResolution {
 }
 
 /**
- * Whether a managed branch passes the explicit-input gate: a recorded explicit
- * input branch is reclaimable only when it matches the first-party
- * orchestrator-managed convention for the owning run; any other explicit branch
- * is retained. Branches with no recorded explicit input branch pass.
+ * Whether a managed branch passes the explicit-input gate: an owning entry with
+ * a recorded explicit input branch is reclaimable only when every recorded
+ * explicit branch matches the first-party orchestrator-managed convention for
+ * the owning run; any other explicit branch retains the candidate. Entries
+ * with no recorded explicit input branch pass.
  */
 export function explicitBranchGate(
   index: OwnershipIndex,
-  branch: string,
   projectRoot: string,
 ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
-  const matching = index.records.filter((record) => record.durableBranch === branch);
-  if (matching.length === 0) {
-    return { ok: true };
-  }
-  const explicit = matching.filter((record) => record.inputBranch !== undefined);
+  const explicit = index.records.filter((record) => record.inputBranch !== undefined);
   if (explicit.length === 0) {
     return { ok: true };
   }
-  const allowed = explicit.every(
-    (record) =>
-      record.inputBranch === branch &&
-      isFirstPartyOrchestratorRecord(record, index.entry, branch, projectRoot),
+  const allowed = explicit.every((record) =>
+    isFirstPartyOrchestratorRecord(record, index.entry, projectRoot),
   );
   return allowed ? { ok: true } : { ok: false, reason: "explicit-branch-retained" };
 }
@@ -329,10 +323,10 @@ export function explicitBranchGate(
 function isFirstPartyOrchestratorRecord(
   record: OwnershipRecord,
   entry: StorageCleanerRunEntry,
-  branch: string,
   projectRoot: string,
 ): boolean {
-  if (record.inputBranch !== branch || record.inputPath === undefined) {
+  const branch = record.inputBranch;
+  if (branch === undefined || record.inputPath === undefined) {
     return false;
   }
   if (record.durableBranch !== branch || record.durablePath === undefined) {

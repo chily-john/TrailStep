@@ -3,8 +3,8 @@ import { dirname, join, resolve, sep } from "node:path";
 
 import { type GitRunner, runGit } from "./git.js";
 
-export const CELL_BRANCH_PREFIX = "trailstep/cell/";
-export const ORCHESTRATOR_BRANCH_PREFIX = "trailstep/orchestrator/";
+const CELL_BRANCH_PREFIX = "trailstep/cell/";
+const ORCHESTRATOR_BRANCH_PREFIX = "trailstep/orchestrator/";
 
 export interface WorktreeRecord {
   readonly path: string;

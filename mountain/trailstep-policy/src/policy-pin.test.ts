@@ -850,7 +850,14 @@ const _PINNED_CREATE_FLOWS_RANKS = [
     rank: 0,
     docGroups: ["shared"],
     forbiddenPeers: [],
-    groups: [{ name: "shared", root: "mountain/flows/src/shared", targetGroup: "shared" }],
+    groups: [
+      { name: "shared", root: "mountain/flows/src/shared", targetGroup: "shared" },
+      {
+        name: "storage-cleaner",
+        root: "mountain/flows/src/storage-cleaner",
+        targetGroup: "shared",
+      },
+    ],
   },
   {
     rank: 1,
@@ -910,7 +917,7 @@ const _PINNED_CREATE_FLOWS_RANKS = [
       },
       {
         name: "orchestrator",
-        root: "mountain/flows/src/orchestrator",
+        root: "mountain/flows/src/feature-implementation/orchestrator",
         targetGroup: "systems",
       },
       {
@@ -1916,6 +1923,11 @@ const PINNED_TREES = [
             root: "mountain/flows/src/shared",
             targetGroup: "shared",
           },
+          {
+            name: "storage-cleaner",
+            root: "mountain/flows/src/storage-cleaner",
+            targetGroup: "shared",
+          },
         ],
       },
       {
@@ -1976,7 +1988,7 @@ const PINNED_TREES = [
           },
           {
             name: "orchestrator",
-            root: "mountain/flows/src/orchestrator",
+            root: "mountain/flows/src/feature-implementation/orchestrator",
             targetGroup: "systems",
           },
           {

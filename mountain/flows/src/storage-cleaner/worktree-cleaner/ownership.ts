@@ -365,7 +365,7 @@ function isFirstPartyOrchestratorRecord(
   return resolve(projectRoot, expectedRelative) === resolve(record.durablePath);
 }
 
-export function worktreeConventionTokens(
+function worktreeConventionTokens(
   projectRoot: string,
   worktreePath: string,
   branch: string | undefined,
@@ -394,7 +394,7 @@ export function worktreeConventionTokens(
   return [...tokens].sort((left, right) => left.localeCompare(right));
 }
 
-export function branchConventionTokens(branch: string): readonly string[] {
+function branchConventionTokens(branch: string): readonly string[] {
   if (branch.startsWith(ORCHESTRATOR_BRANCH_PREFIX)) {
     const rest = branch.slice(ORCHESTRATOR_BRANCH_PREFIX.length);
     const orchestrator = /^([^/]+)\/dispatch-([1-9][0-9]*)\/([1-9][0-9]*-[A-Za-z0-9._-]+)$/u.exec(

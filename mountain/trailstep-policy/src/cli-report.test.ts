@@ -269,19 +269,19 @@ describe("real registry", () => {
       layer: "runtime",
       gate: "block",
       files: {
-        total: 455,
-        production: 310,
-        tests: 145,
+        total: 463,
+        production: 315,
+        tests: 148,
         components: 0,
       },
       edges: {
-        total: 1863,
+        total: 1913,
         production: {
-          total: 1411,
-          value: 845,
-          type: 566,
+          total: 1442,
+          value: 861,
+          type: 581,
         },
-        test: 452,
+        test: 471,
         component: {
           total: 0,
           value: 0,
@@ -333,13 +333,13 @@ describe("real registry", () => {
         components: 0,
       },
       edges: {
-        total: 13,
+        total: 18,
         production: {
           total: 3,
           value: 2,
           type: 1,
         },
-        test: 10,
+        test: 15,
         component: {
           total: 0,
           value: 0,
@@ -356,19 +356,19 @@ describe("real registry", () => {
       layer: "products",
       gate: "block",
       files: {
-        total: 350,
-        production: 239,
-        tests: 111,
+        total: 360,
+        production: 244,
+        tests: 116,
         components: 0,
       },
       edges: {
-        total: 1052,
+        total: 1074,
         production: {
-          total: 777,
-          value: 572,
+          total: 787,
+          value: 582,
           type: 205,
         },
-        test: 275,
+        test: 287,
         component: {
           total: 0,
           value: 0,
@@ -385,19 +385,19 @@ describe("real registry", () => {
       layer: "mountain",
       gate: "block",
       files: {
-        total: 281,
-        production: 196,
-        tests: 85,
+        total: 288,
+        production: 201,
+        tests: 87,
         components: 0,
       },
       edges: {
-        total: 783,
+        total: 798,
         production: {
-          total: 547,
-          value: 402,
-          type: 145,
+          total: 559,
+          value: 412,
+          type: 147,
         },
-        test: 236,
+        test: 239,
         component: {
           total: 0,
           value: 0,
@@ -872,16 +872,25 @@ describe("real registry", () => {
     // 1377 (production 912 -> 920, tests 451 -> 456) and aggregate edges 4233
     // -> 4301 (production 3095 -> 3133: value 2068 -> 2089, type 1027 -> 1044;
     // test 1135 -> 1165).
+    // Integrated Slice 2/3 re-anchor (CLI cleaner resolution/runner/machine
+    // JSON and flows worktree cleaner + group move): cli files 350 -> 360
+    // (production 239 -> 244, tests 111 -> 116) and edges 1052 -> 1074
+    // (production 777 -> 787: value 572 -> 582, type 205; test 275 -> 287);
+    // flows files 281 -> 288 (production 196 -> 201, tests 85 -> 87) and
+    // edges 783 -> 798 (production 547 -> 559: value 402 -> 412, type 145 ->
+    // 147; test 236 -> 239). Aggregate files 1377 -> 1394 (production 920 ->
+    // 930, tests 456 -> 463) and edges 4301 -> 4338 (production 3133 -> 3155:
+    // value 2089 -> 2109, type 1044 -> 1046; test 1165 -> 1180).
     expect(report.scorecard.files).toEqual({
-      total: 1377,
-      production: 920,
-      tests: 456,
+      total: 1394,
+      production: 930,
+      tests: 463,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4301,
-      production: { total: 3133, value: 2089, type: 1044 },
-      test: 1165,
+      total: 4338,
+      production: { total: 3155, value: 2109, type: 1046 },
+      test: 1180,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

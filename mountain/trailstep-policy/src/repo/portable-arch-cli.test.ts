@@ -245,9 +245,12 @@ describe("portable architecture CLI entry", () => {
     // tests (+5 files, +13 edges). Slice 1B (storage cleaner contracts, runName
     // payload, cleaner envelope) adds core production/tests and authoring test
     // edges (+8 files, +55 edges): combined 1364 -> 1377 files and 4233 -> 4301
-    // edges; trees stay 15 and strict violations stay 0.
-    expect(written.files.total).toBe(1377);
-    expect(written.edges.total).toBe(4301);
+    // edges. The integrated Slice 2/3 re-anchor (CLI cleaner
+    // resolution/runner/machine JSON and flows worktree cleaner + group move)
+    // adds 17 files and 37 edges: 1377 -> 1394 files and 4301 -> 4338 edges;
+    // trees stay 15 and strict violations stay 0.
+    expect(written.files.total).toBe(1394);
+    expect(written.edges.total).toBe(4338);
     expect(written.strictViolations).toBe(0);
   }, 120_000);
 

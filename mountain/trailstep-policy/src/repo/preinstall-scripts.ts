@@ -46,6 +46,7 @@ export const MAINTENANCE_SCRIPT_ENTRYPOINTS = [
   "scripts/pack-public-packages.ts",
   "scripts/sandbox.ts",
   "scripts/smoke-surface.ts",
+  "scripts/validate-storage-cleaners.ts",
 ] as const;
 
 /**

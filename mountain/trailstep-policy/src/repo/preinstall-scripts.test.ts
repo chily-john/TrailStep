@@ -31,6 +31,7 @@ const EXPECTED_SCRIPT_ENTRYPOINTS = [
   "scripts/refresh-openviking-index.sh",
   "scripts/sandbox.ts",
   "scripts/smoke-surface.ts",
+  "scripts/validate-storage-cleaners.ts",
 ] as const;
 
 /** Pre-install-safe entries must run before `pnpm install` (no installed deps or build). */
@@ -50,6 +51,7 @@ const EXPECTED_MAINTENANCE_SCRIPT_ENTRYPOINTS = [
   "scripts/pack-public-packages.ts",
   "scripts/sandbox.ts",
   "scripts/smoke-surface.ts",
+  "scripts/validate-storage-cleaners.ts",
 ] as const;
 
 const repoRoot = findRepoRoot();

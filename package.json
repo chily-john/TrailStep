@@ -40,7 +40,8 @@
     "pack:public:dry-run": "node scripts/pack-public-packages.ts",
     "pack:consumer:check": "node scripts/check-packed-consumer.ts",
     "sandbox": "node scripts/sandbox.ts",
-    "smoke:surface": "pnpm build && node scripts/smoke-surface.ts"
+    "smoke:surface": "pnpm build && node scripts/smoke-surface.ts",
+    "validate:storage-cleaners": "node scripts/validate-storage-cleaners.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.8",

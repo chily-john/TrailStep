@@ -8,7 +8,7 @@ import {
   state,
   step,
 } from "@trailstep/authoring";
-import { agentCell } from "../shared/agent-cell/agent-cell.js";
+import { agentCell } from "../../shared/agent-cell/agent-cell.js";
 import {
   createWaiverEvidenceEntry,
   parseOwnerWaiverAnswer,

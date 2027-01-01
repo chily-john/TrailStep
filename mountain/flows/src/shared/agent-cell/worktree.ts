@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { notify, state } from "@trailstep/authoring";
+import { sanitizeRefSegment } from "../shared.js";
 import {
   AGENT_CELL_STATE_KEYS,
   type AgentCellOutput,
@@ -192,10 +193,6 @@ export function resolveCellCwd(cwd: string | undefined): string {
 
 function invocationToken(): string {
   return randomUUID().replaceAll("-", "").slice(0, 8);
-}
-
-function sanitizeRefSegment(value: string): string {
-  return value.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "run";
 }
 
 function errorMessage(error: unknown): string {

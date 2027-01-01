@@ -1,8 +1,11 @@
 export { architectureCharter } from "./architecture-charter/architecture-charter.js";
+export type {
+  OrchestratorInput,
+  OrchestratorOutput,
+} from "./feature-implementation/orchestrator/orchestrator.js";
+export { orchestrator } from "./feature-implementation/orchestrator/orchestrator.js";
 export { takeItAway } from "./feature-implementation/take-it-away/take-it-away.js";
 export { grillItAway } from "./grill-it-away/grill-it-away.js";
-export type { OrchestratorInput, OrchestratorOutput } from "./orchestrator/orchestrator.js";
-export { orchestrator } from "./orchestrator/orchestrator.js";
 export type {
   ImplementationLoopInput,
   ImplementationLoopOutput,
@@ -32,6 +35,7 @@ export type {
   WorkflowRoutes,
 } from "./shared/shared.js";
 export { workflows } from "./shared/shared.js";
+export { worktreesCleaner } from "./storage-cleaner/storage-cleaner.js";
 export type {
   ValidationInput,
   ValidationOutput,

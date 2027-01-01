@@ -7,7 +7,8 @@ import {
   normalizeAgentCellChecks,
   normalizeAgentCellFindings,
   normalizeAgentCellInput,
-} from "../shared/agent-cell/agent-cell.js";
+} from "../../shared/agent-cell/agent-cell.js";
+import { sanitizeRefSegment } from "../../shared/shared.js";
 import {
   clipEvidenceText,
   EVIDENCE_TEXT_LIMIT,
@@ -350,14 +351,6 @@ export function orchestratorTerminalMessage(output: OrchestratorOutput): string 
     lines.push("", output.result.trim());
   }
   return lines.join("\n");
-}
-
-function sanitizeRefSegment(value: string, fallback: string): string {
-  const sanitized = value
-    .trim()
-    .replace(/[^A-Za-z0-9._-]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-  return sanitized.length > 0 ? sanitized : fallback;
 }
 
 function formatWorktreeCleanup(value: unknown): string | undefined {

@@ -1,6 +1,6 @@
 import { list, promptSections, section } from "@trailstep/authoring";
-import { type AgentCellProfile, observationGuidance } from "../shared/agent-cell/agent-cell.js";
-import { surfaceContractSection } from "../shared/project-context/project-context.js";
+import { type AgentCellProfile, observationGuidance } from "../../shared/agent-cell/agent-cell.js";
+import { surfaceContractSection } from "../../shared/project-context/project-context.js";
 import type { OrchestratorDecisionEvidenceSummary } from "./evidence.js";
 import {
   clipOrchestratorText,

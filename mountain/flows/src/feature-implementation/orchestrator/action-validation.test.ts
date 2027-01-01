@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
+import type { ResolvedVerificationContract } from "../../shared/verification-contract/verification-contract.js";
 import { parseOwnerWaiverAnswer, validateOrchestratorAction } from "./action-validation.js";
 import {
   ORCHESTRATOR_FAILURE_CODES,

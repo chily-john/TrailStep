@@ -7,7 +7,7 @@ import {
   defaultTakeItAwayWorkflowOptions,
   type TakeItAwayWorkflowOptions,
 } from "../../../../shared/shared.js";
-import { runGit } from "../../../shared/shared.js";
+import { runGit } from "../../../../storage-cleaner/storage-cleaner.js";
 import { STORY_STATE_KEYS } from "../../../shared/story/story.js";
 
 const execFileAsync = promisify(execFile);

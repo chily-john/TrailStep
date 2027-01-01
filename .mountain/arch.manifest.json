@@ -975,6 +975,11 @@
               "name": "shared",
               "root": "mountain/flows/src/shared",
               "targetGroup": "shared"
+            },
+            {
+              "name": "storage-cleaner",
+              "root": "mountain/flows/src/storage-cleaner",
+              "targetGroup": "shared"
             }
           ]
         },
@@ -1036,7 +1041,7 @@
             },
             {
               "name": "orchestrator",
-              "root": "mountain/flows/src/orchestrator",
+              "root": "mountain/flows/src/feature-implementation/orchestrator",
               "targetGroup": "systems"
             },
             {

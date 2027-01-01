@@ -71,6 +71,7 @@ export type {
   TrailStepMcpConfig,
   TrailStepSettings,
   TrailStepStorageConfig,
+  TrailStepStorageLifecycleCleanerConfig,
   TrailStepStorageLifecycleConfig,
   TrailStepStorageLifecycleRetentionConfig,
   TrailStepStorageLifecycleTmpConfig,

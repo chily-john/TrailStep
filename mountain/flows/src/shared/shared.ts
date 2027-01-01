@@ -22,3 +22,17 @@ export type {
   WorkflowRoutes,
 } from "./workflows.js";
 export { workflows } from "./workflows.js";
+
+/**
+ * Sanitize a ref/path segment to the repository's managed-worktree identity
+ * grammar. Shared by agent-cell worktree creation, orchestrator dispatch
+ * identity, and the storage-cleaner convention matcher so the three layers
+ * never restate the rule.
+ */
+export function sanitizeRefSegment(value: string, fallback = "run"): string {
+  const sanitized = value
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+  return sanitized.length > 0 ? sanitized : fallback;
+}

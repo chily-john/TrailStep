@@ -3,6 +3,7 @@ import { link, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/
 import { basename, dirname, join } from "node:path";
 
 import {
+  parseStorageCleanerRef,
   trailstepStorageLifecycleLockPath,
   trailstepStorageLifecycleStatePath,
   trailstepTmpDir,
@@ -10,8 +11,26 @@ import {
 import { isNodeError, isRecord } from "../../../json/json.js";
 import { atomicWriteJson } from "../artifacts/artifacts.js";
 import { isPidAlive } from "../run-lock/run-lock.js";
+import {
+  STORAGE_LIFECYCLE_CLEANER_OUTCOMES,
+  type StorageLifecycleCleanerOutcome,
+} from "./cleanup/cleanup.js";
 
 export type StorageLifecycleEntry = "run" | "open" | "runs";
+
+const MAX_STORAGE_LIFECYCLE_CLEANER_SUMMARIES = 100;
+const CLEANER_OUTCOMES: ReadonlySet<string> = new Set(STORAGE_LIFECYCLE_CLEANER_OUTCOMES);
+
+/** Bounded durable summary for one configured cleaner, keyed by its ref in state. */
+export interface StorageLifecycleCleanerSummary {
+  readonly outcome: StorageLifecycleCleanerOutcome;
+  readonly actions: number;
+  readonly skipped: number;
+  readonly failures: number;
+  readonly warnings: number;
+  readonly lastRunAt?: string;
+  readonly lastEntry?: StorageLifecycleEntry;
+}
 
 /** Durable auto-sweep throttle state stored under `.trailstep/.storage-lifecycle.json`. */
 export interface StorageLifecycleState {
@@ -20,6 +39,7 @@ export interface StorageLifecycleState {
   readonly lastEntry?: StorageLifecycleEntry;
   readonly lastOutcome?: string;
   readonly failures?: number;
+  readonly cleaners?: Readonly<Record<string, StorageLifecycleCleanerSummary>>;
 }
 
 /** Non-blocking lock owner record stored under `.trailstep/.storage-lifecycle.lock`. */
@@ -99,13 +119,75 @@ export async function readStorageLifecycleState(
   ) {
     return undefined;
   }
+  const cleaners =
+    parsed.cleaners === undefined ? undefined : parseCleanerSummaries(parsed.cleaners);
+  if (parsed.cleaners !== undefined && cleaners === undefined) {
+    return undefined;
+  }
   return {
     schemaVersion: 1,
     lastRunAt: parsed.lastRunAt,
     ...(lastEntry === undefined ? {} : { lastEntry }),
     ...(lastOutcome === undefined ? {} : { lastOutcome }),
     ...(failures === undefined ? {} : { failures }),
+    ...(cleaners === undefined ? {} : { cleaners }),
   };
+}
+
+function parseCleanerSummaries(
+  value: unknown,
+): Readonly<Record<string, StorageLifecycleCleanerSummary>> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const refs = Object.keys(value);
+  if (refs.length > MAX_STORAGE_LIFECYCLE_CLEANER_SUMMARIES) {
+    return undefined;
+  }
+  const summaries: Record<string, StorageLifecycleCleanerSummary> = {};
+  for (const ref of refs) {
+    if (!parseStorageCleanerRef(ref).ok) {
+      return undefined;
+    }
+    const summary = parseCleanerSummary(value[ref]);
+    if (summary === undefined) {
+      return undefined;
+    }
+    summaries[ref] = summary;
+  }
+  return summaries;
+}
+
+function parseCleanerSummary(value: unknown): StorageLifecycleCleanerSummary | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { outcome, actions, skipped, failures, warnings, lastRunAt, lastEntry } = value;
+  if (typeof outcome !== "string" || !CLEANER_OUTCOMES.has(outcome)) {
+    return undefined;
+  }
+  if (!isCount(actions) || !isCount(skipped) || !isCount(failures) || !isCount(warnings)) {
+    return undefined;
+  }
+  if (lastRunAt !== undefined && typeof lastRunAt !== "string") {
+    return undefined;
+  }
+  if (lastEntry !== undefined && !isLifecycleEntry(lastEntry)) {
+    return undefined;
+  }
+  return {
+    outcome: outcome as StorageLifecycleCleanerOutcome,
+    actions,
+    skipped,
+    failures,
+    warnings,
+    ...(lastRunAt === undefined ? {} : { lastRunAt }),
+    ...(lastEntry === undefined ? {} : { lastEntry }),
+  };
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
 export async function writeStorageLifecycleState(

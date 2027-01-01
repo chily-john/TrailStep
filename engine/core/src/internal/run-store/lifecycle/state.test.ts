@@ -51,6 +51,54 @@ describe("storage lifecycle machine-local state and lock", () => {
     await expect(readStorageLifecycleState(projectRoot)).resolves.toBeUndefined();
   });
 
+  it("round-trips bounded cleaner summaries and rejects malformed summaries", async ({ task }) => {
+    const projectRoot = join(TEST_ROOT, task.id);
+    await rm(projectRoot, { recursive: true, force: true });
+
+    const state = {
+      schemaVersion: 1,
+      lastRunAt: "2026-01-10T00:00:00.000Z",
+      lastEntry: "runs",
+      lastOutcome: "completed-with-failures",
+      failures: 1,
+      cleaners: {
+        "@mountain/flows#worktrees": {
+          outcome: "runtime-error",
+          actions: 2,
+          skipped: 1,
+          failures: 1,
+          warnings: 0,
+          lastRunAt: "2026-01-10T00:00:00.000Z",
+          lastEntry: "run",
+        },
+      },
+    } as const;
+    await writeStorageLifecycleState(projectRoot, state);
+    await expect(readStorageLifecycleState(projectRoot)).resolves.toEqual(state);
+
+    const invalidSummaries: unknown[] = [
+      { "not-a-ref": state.cleaners["@mountain/flows#worktrees"] },
+      { "pkg#a": { ...state.cleaners["@mountain/flows#worktrees"], outcome: "bogus" } },
+      { "pkg#a": { ...state.cleaners["@mountain/flows#worktrees"], actions: -1 } },
+      { "pkg#a": { ...state.cleaners["@mountain/flows#worktrees"], warnings: 1.5 } },
+      { "pkg#a": { ...state.cleaners["@mountain/flows#worktrees"], lastEntry: "other" } },
+      Object.fromEntries(
+        Array.from({ length: 101 }, (_, index) => [
+          `pkg#cleaner-${index}`,
+          state.cleaners["@mountain/flows#worktrees"],
+        ]),
+      ),
+    ];
+    for (const cleaners of invalidSummaries) {
+      await writeFile(
+        storageLifecycleStatePath(projectRoot),
+        `${JSON.stringify({ ...state, cleaners })}\n`,
+        "utf8",
+      );
+      await expect(readStorageLifecycleState(projectRoot)).resolves.toBeUndefined();
+    }
+  });
+
   it("acquires the lifecycle lock exclusively, reads it, and releases it", async ({ task }) => {
     const projectRoot = join(TEST_ROOT, task.id);
     await rm(projectRoot, { recursive: true, force: true });

@@ -2,12 +2,18 @@
 // primitives plus planning and per-action application for tmp entries, stray
 // reclaim, MCP legacy tool/cursor cleanup and terminal session deletion.
 export type {
+  ResolvedStorageCleanerEntry,
   StorageLifecycleAction,
   StorageLifecycleActionKind,
   StorageLifecycleApplyResult,
+  StorageLifecycleCleanerInvocation,
+  StorageLifecycleCleanerInvoker,
+  StorageLifecycleCleanerOutcome,
+  StorageLifecycleCleanerRunResult,
   StorageLifecycleFailure,
   StorageLifecyclePlanResult,
 } from "./action.js";
+export { STORAGE_LIFECYCLE_CLEANER_OUTCOMES } from "./action.js";
 export type {
   PruneGeneratedMcpToolJsonFailure,
   PruneGeneratedMcpToolJsonOptions,

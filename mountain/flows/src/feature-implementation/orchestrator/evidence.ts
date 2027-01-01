@@ -6,9 +6,9 @@ import {
   isAgentCellProfileId,
   isValidAgentCellChecks,
   isValidAgentCellFindings,
-} from "../shared/agent-cell/agent-cell.js";
-import { COMMAND_CHECK_LIMITS } from "../shared/command-checks/command-checks.js";
-import { isExcludedVerificationCommandKey } from "../shared/verification-contract/verification-contract.js";
+} from "../../shared/agent-cell/agent-cell.js";
+import { COMMAND_CHECK_LIMITS } from "../../shared/command-checks/command-checks.js";
+import { isExcludedVerificationCommandKey } from "../../shared/verification-contract/verification-contract.js";
 
 export const ORCHESTRATOR_EVIDENCE_STATE_KEY = "orchestrator.evidence";
 export const ORCHESTRATOR_EVIDENCE_SCHEMA_VERSION = 1;

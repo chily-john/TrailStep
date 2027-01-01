@@ -5,6 +5,19 @@
  * `internal/` (or a rank-0 family), and this module is the package seam that
  * `index.ts` names. No state, no logic (S-3).
  */
+
+export type {
+  RunLockOwnerState,
+  StorageEligibilityCode,
+  StorageEventReadStatus,
+  StorageLockObservation,
+  StorageTrackObservation,
+} from "../contracts/trailstep/trailstep.js";
+export {
+  parseStorageCleanerRef,
+  parseStorageCleanerReport,
+  STORAGE_CLEANER_PROTOCOL_VERSION,
+} from "../contracts/trailstep/trailstep.js";
 export type {
   RunEventLineEntry,
   RunEventsReadState,
@@ -95,12 +108,16 @@ export type {
   PruneGeneratedMcpToolJsonFailure,
   PruneGeneratedMcpToolJsonOptions,
   PruneGeneratedMcpToolJsonResult,
+  ResolvedStorageCleanerEntry,
   StorageEligibilityAssessment,
-  StorageEligibilityCode,
-  StorageEventReadStatus,
   StorageLifecycleAction,
   StorageLifecycleActionKind,
   StorageLifecycleApplyResult,
+  StorageLifecycleCleanerInvocation,
+  StorageLifecycleCleanerInvoker,
+  StorageLifecycleCleanerOutcome,
+  StorageLifecycleCleanerRunResult,
+  StorageLifecycleCleanerSummary,
   StorageLifecycleEntry,
   StorageLifecycleFailure,
   StorageLifecycleLockHandle,
@@ -112,8 +129,6 @@ export type {
   StorageLifecycleRunOn,
   StorageLifecycleState,
   StorageLifecycleStatus,
-  StorageLockObservation,
-  StorageTrackObservation,
 } from "../internal/run-store/lifecycle/lifecycle.js";
 export {
   acquireStorageLifecycleLock,
@@ -147,7 +162,6 @@ export type {
   ObserveRunLockOptions,
   RunLock,
   RunLockObservation,
-  RunLockOwnerState,
 } from "../internal/run-store/run-lock/run-lock.js";
 export {
   acquireRunLock,

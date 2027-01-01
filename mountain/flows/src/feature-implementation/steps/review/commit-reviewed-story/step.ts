@@ -6,7 +6,7 @@ import {
   type TakeItAwayOutput,
   type TakeItAwayWorkflowOptions,
 } from "../../../../shared/shared.js";
-import { runGit } from "../../../shared/shared.js";
+import { runGit } from "../../../../storage-cleaner/storage-cleaner.js";
 import {
   type ActiveStoryStartCommit,
   resetActiveStoryStartCommit,

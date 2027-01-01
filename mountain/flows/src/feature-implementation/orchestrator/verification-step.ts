@@ -2,22 +2,22 @@ import { globalState, state } from "@trailstep/authoring";
 import {
   AGENT_CELL_CHECK_COMMAND_MAX_LENGTH,
   type AgentCellCheck,
-} from "../shared/agent-cell/agent-cell.js";
+} from "../../shared/agent-cell/agent-cell.js";
 import {
   architectureContextIncompleteFailure,
   ORCHESTRATOR_ARCHITECTURE_REFS,
-} from "../shared/architecture-context/architecture-context.js";
-import { COMMAND_CHECK_LIMITS } from "../shared/command-checks/command-checks.js";
+} from "../../shared/architecture-context/architecture-context.js";
+import { COMMAND_CHECK_LIMITS } from "../../shared/command-checks/command-checks.js";
 import {
   type PersistedProjectContractState,
   projectContractStateMissingFailure,
   resolveProjectContracts,
   validatePersistedProjectContractState,
-} from "../shared/project-context/project-context.js";
+} from "../../shared/project-context/project-context.js";
 import {
   type ResolvedVerificationContract,
   runDeterministicVerificationCommands,
-} from "../shared/verification-contract/verification-contract.js";
+} from "../../shared/verification-contract/verification-contract.js";
 import {
   clipEvidenceText,
   EVIDENCE_ID_LIMIT,

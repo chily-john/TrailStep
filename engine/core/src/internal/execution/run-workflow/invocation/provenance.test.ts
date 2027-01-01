@@ -4,8 +4,11 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 import { done, state, step } from "../../../../api/authoring.js";
+import type { Event } from "../../../../contracts/events/events.types.js";
+import type { RunContext } from "../../../../contracts/run-context/run-context.types.js";
 import type { Workflow } from "../../../authoring/workflow/workflow.js";
 import { runWorkflow } from "../run-workflow.js";
+import { prepareRunInvocation } from "./invocation.js";
 import { createWorkflowStartedProvenance } from "./provenance.js";
 
 async function makeDir(parent: string, name: string): Promise<string> {
@@ -79,6 +82,7 @@ describe("workflow.started provenance", () => {
     expect(started?.schemaVersion).toBe("v0");
     expect(started?.payload).toEqual({
       input: { sha: "abc" },
+      runName: "provenance-run",
       provenance: { schemaVersion: 1, projectCwd, executionCwd },
     });
   });
@@ -115,6 +119,7 @@ describe("workflow.started provenance", () => {
     const originalStarted = first.events.find((event) => event.type === "workflow.started");
     expect(originalStarted?.payload).toMatchObject({
       input: { sha: "abc" },
+      runName: "provenance-continue-run",
       provenance: { schemaVersion: 1, projectCwd: cwd, executionCwd: cwd },
     });
 
@@ -156,6 +161,7 @@ describe("workflow.started provenance", () => {
     const originalStarted = first.events.find((event) => event.type === "workflow.started");
     expect(originalStarted?.payload).toMatchObject({
       input: {},
+      runName: "provenance-legacy-run",
       provenance: { schemaVersion: 1, projectCwd: cwd, executionCwd: cwd },
     });
     // Simulate a legacy trail: strip the provenance field as pre-A2a runs have none.
@@ -232,6 +238,7 @@ describe("workflow.started provenance", () => {
       const started = result.events.find((event) => event.type === "workflow.started");
       expect(started?.payload).toEqual({
         input: {},
+        runName: "provenance-whitespace-run",
         provenance: { schemaVersion: 1, projectCwd, executionCwd },
       });
     },
@@ -267,6 +274,7 @@ describe("workflow.started provenance", () => {
       const started = result.events.find((event) => event.type === "workflow.started");
       expect(started?.payload).toEqual({
         input: {},
+        runName: "provenance-whitespace-fallback-run",
         provenance: { schemaVersion: 1, projectCwd, executionCwd: projectCwd },
       });
     },
@@ -309,6 +317,7 @@ describe("workflow.started provenance", () => {
       const originalStarted = first.events.find((event) => event.type === "workflow.started");
       expect(originalStarted?.payload).toEqual({
         input: { sha: "abc" },
+        runName: "provenance-whitespace-continue-run",
         provenance: { schemaVersion: 1, projectCwd, executionCwd },
       });
 
@@ -328,6 +337,77 @@ describe("workflow.started provenance", () => {
       expect(startedEvents[0]).toEqual(originalStarted);
     },
   );
+
+  it("includes runName in a fallback workflow.started when supplied", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-provenance-fallback-with-name-"));
+    const emitted: Event[] = [];
+    const invocation = await prepareRunInvocation({
+      workflow: {
+        id: "fallback-start-workflow",
+        inputShape: {},
+        outputShape: { ok: "boolean" },
+        start() {
+          return done({ ok: true });
+        },
+      },
+      input: {},
+      previousEvents: [],
+      runId: "fallback-run-id",
+      runName: "fallback-run",
+      runDir: cwd,
+      emit: async (event: Event) => {
+        emitted.push(event);
+      },
+      runContext: {} as RunContext,
+      projectCwd: cwd,
+      cwd,
+    });
+
+    expect(invocation.status).toBe("ready");
+    expect(emitted).toHaveLength(1);
+    const started = emitted[0];
+    expect(started?.type).toBe("workflow.started");
+    expect(started?.payload).toEqual({
+      input: {},
+      runName: "fallback-run",
+      provenance: { schemaVersion: 1, projectCwd: cwd, executionCwd: cwd },
+    });
+  });
+
+  it("omits runName from a fallback workflow.started when not supplied", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-provenance-fallback-no-name-"));
+    const emitted: Event[] = [];
+    const invocation = await prepareRunInvocation({
+      workflow: {
+        id: "fallback-start-workflow",
+        inputShape: {},
+        outputShape: { ok: "boolean" },
+        start() {
+          return done({ ok: true });
+        },
+      },
+      input: {},
+      previousEvents: [],
+      runId: "fallback-run-id",
+      runDir: cwd,
+      emit: async (event: Event) => {
+        emitted.push(event);
+      },
+      runContext: {} as RunContext,
+      projectCwd: cwd,
+      cwd,
+    });
+
+    expect(invocation.status).toBe("ready");
+    expect(emitted).toHaveLength(1);
+    const started = emitted[0];
+    expect(started?.type).toBe("workflow.started");
+    expect(started?.payload).toEqual({
+      input: {},
+      provenance: { schemaVersion: 1, projectCwd: cwd, executionCwd: cwd },
+    });
+    expect(started?.payload).not.toHaveProperty("runName");
+  });
 
   it("keeps the original workflow.started unchanged across resume", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-core-provenance-resume-"));

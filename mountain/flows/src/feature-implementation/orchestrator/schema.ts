@@ -4,8 +4,8 @@ import {
   type AgentCellOutput,
   type AgentCellProfile,
   type AgentCellProfileId,
-} from "../shared/agent-cell/agent-cell.js";
-import type { ResolvedVerificationContract } from "../shared/verification-contract/verification-contract.js";
+} from "../../shared/agent-cell/agent-cell.js";
+import type { ResolvedVerificationContract } from "../../shared/verification-contract/verification-contract.js";
 import {
   buildOrchestratorEvidenceSummary,
   ORCHESTRATOR_EVIDENCE_STATE_KEY,

@@ -1,6 +1,6 @@
 import type { ContinuationResult, Document } from "@trailstep/authoring";
 import { fail, state, step } from "@trailstep/authoring";
-import { runGit } from "../../../shared/shared.js";
+import { runGit } from "../../../../storage-cleaner/storage-cleaner.js";
 import {
   incrementStoryPhaseAttempt,
   loadStoryPhaseContext,

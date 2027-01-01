@@ -15,6 +15,7 @@ describe("public package positioning", () => {
       keywords?: string[];
       trailstep?: {
         workflows?: Record<string, string>;
+        cleaners?: Record<string, string>;
       };
     };
     const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
@@ -53,6 +54,9 @@ describe("public package positioning", () => {
       validation: "./dist/index.js#validation",
       implementationLoop: "./dist/index.js#implementationLoop",
     });
+    expect(packageJson.trailstep?.cleaners).toEqual({
+      worktrees: "./dist/index.js#worktreesCleaner",
+    });
     expect(readme).toMatch(/public/i);
     expect(readme).toMatch(/reusable/i);
     expect(readme).toMatch(/general-purpose/i);
@@ -64,6 +68,9 @@ describe("public package positioning", () => {
     expect(readme).toContain("@mountain/flows#retro");
     expect(readme).toContain("@mountain/flows#validation");
     expect(readme).toContain("@mountain/flows#implementationLoop");
+    expect(readme).toContain("@mountain/flows#worktrees");
+    expect(readme).toContain("trailstep.cleaners");
+    expect(readme).not.toMatch(/^- `worktrees`:/m);
     expect(readme).not.toContain("@mountain/flows#delegate");
 
     const forbiddenPublicPhraseSources = [
@@ -89,7 +96,10 @@ describe("public package positioning", () => {
       .map((name) => name.trim())
       // `workflows` is the declared routing manifest, not a workflow; the
       // README documents it under "Declared routing" instead of the workflow list.
+      // `worktreesCleaner` is the storage-cleaner export; the README documents
+      // it under the non-workflow "Storage cleaner" section instead.
       .filter((name) => name !== "workflows")
+      .filter((name) => name !== "worktreesCleaner")
       .filter(Boolean);
     expect([...readmeWorkflowNames].sort()).toEqual([...exportedWorkflowNames].sort());
   });

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { AGENT_CELL_PROFILES } from "../shared/agent-cell/agent-cell.js";
+import { AGENT_CELL_PROFILES } from "../../shared/agent-cell/agent-cell.js";
 import {
   type ResolvedVerificationContract,
   verificationContractSection,
-} from "../shared/verification-contract/verification-contract.js";
+} from "../../shared/verification-contract/verification-contract.js";
 import { EMPTY_ORCHESTRATOR_EVIDENCE } from "./evidence.js";
 import { orchestratorDecisionPrompt } from "./prompts.js";
 import {

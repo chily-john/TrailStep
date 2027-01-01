@@ -1,10 +1,10 @@
-import { isAgentCellProfileId } from "../shared/agent-cell/agent-cell.js";
-import { COMMAND_CHECK_LIMITS } from "../shared/command-checks/command-checks.js";
+import { isAgentCellProfileId } from "../../shared/agent-cell/agent-cell.js";
+import { COMMAND_CHECK_LIMITS } from "../../shared/command-checks/command-checks.js";
 import {
   isDeterministicVerificationCommandKey,
   isExcludedVerificationCommandKey,
   type ResolvedVerificationContract,
-} from "../shared/verification-contract/verification-contract.js";
+} from "../../shared/verification-contract/verification-contract.js";
 import {
   clipEvidenceText,
   EVIDENCE_TEXT_LIMIT,

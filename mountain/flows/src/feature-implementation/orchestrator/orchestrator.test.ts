@@ -10,8 +10,8 @@ import {
   loadArchitectureContext,
   ORCHESTRATOR_ARCHITECTURE_REFS,
   orchestratorArchitectureRefsForStep,
-} from "../shared/architecture-context/architecture-context.js";
-import { workflows } from "../shared/shared.js";
+} from "../../shared/architecture-context/architecture-context.js";
+import { workflows } from "../../shared/shared.js";
 import { orchestrator } from "./orchestrator.js";
 import {
   ORCHESTRATOR_FAILURE_CODES,
@@ -20,7 +20,7 @@ import {
 } from "./schema.js";
 
 const ACCEPTED_PROJECT = fileURLToPath(
-  new URL("../shared/architecture-context/fixtures/accepted", import.meta.url),
+  new URL("../../shared/architecture-context/fixtures/accepted", import.meta.url),
 );
 const ACCEPTED_MOUNTAIN = join(ACCEPTED_PROJECT, ".mountain");
 

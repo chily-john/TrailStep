@@ -26,6 +26,9 @@
       "retro": "./dist/index.js#retro",
       "validation": "./dist/index.js#validation",
       "implementationLoop": "./dist/index.js#implementationLoop"
+    },
+    "cleaners": {
+      "worktrees": "./dist/index.js#worktreesCleaner"
     }
   },
   "main": "./dist/index.js",

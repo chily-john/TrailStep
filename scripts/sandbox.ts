@@ -57,6 +57,7 @@ const PROVIDER_PACKAGE_DIR = ["node_modules", "@trailstep", "provider-claude"];
 const EXPECTED_MCP_TOOLS = [
   "trst_answer",
   "trst_describe_workflow",
+  "trst_list_runs",
   "trst_list_workflows",
   "trst_resume",
   "trst_run_workflow",

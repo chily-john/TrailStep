@@ -19,6 +19,7 @@ const EXPECTED_TOOLS = [
   "trst_list_workflows",
   "trst_describe_workflow",
   "trst_run_workflow",
+  "trst_list_runs",
   "trst_watch",
   "trst_answer",
   "trst_resume",
@@ -42,7 +43,7 @@ function parsePayload(result: Awaited<ReturnType<Client["callTool"]>>): Record<s
 /* Drives a real workflow through the in-memory MCP server and the real CLI;
  * the explicit 120s test timeout is the justified slow opt-in under parallel load. */
 describe("MCP surface smoke (in-memory transport)", () => {
-  it("lists the six static tools and drives run -> list -> watch -> answer -> resume", async () => {
+  it("lists the seven static tools and drives run -> list -> watch -> answer -> resume", async () => {
     const projectDir = tmpProject("mcp-surface-smoke-project-");
     const homeDir = tmpProject("mcp-surface-smoke-home-");
     mkdirSync(join(projectDir, ".git"), { recursive: true });

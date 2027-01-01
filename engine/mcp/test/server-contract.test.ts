@@ -274,13 +274,14 @@ afterAll(async () => {
 });
 
 describe("MCP server contract", () => {
-  it("lists exactly the six static tools with object input schemas and required fields", async () => {
+  it("lists exactly the seven static tools with object input schemas and required fields", async () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const listed = await client.listTools();
     const names = listed.tools.map((tool) => tool.name).sort();
     expect(names).toEqual([
       "trst_answer",
       "trst_describe_workflow",
+      "trst_list_runs",
       "trst_list_workflows",
       "trst_resume",
       "trst_run_workflow",
@@ -308,7 +309,7 @@ describe("MCP server contract", () => {
     expect(resumeOutput?.properties?.status?.enum).toContain("blocked");
   });
 
-  it("teaches the six-tool call budget and the watch loop in tool descriptions", async () => {
+  it("teaches the seven-tool call budget and the watch loop in tool descriptions", async () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const listed = await client.listTools();
     const descriptions = Object.fromEntries(
@@ -336,6 +337,13 @@ describe("MCP server contract", () => {
     expect(descriptions.trst_run_workflow).not.toContain(
       "blocks until the run finishes or needs an answer",
     );
+    expect(descriptions.trst_list_runs).toContain("non-blocking fleet snapshot");
+    expect(descriptions.trst_list_runs).toContain("trailstep ps --json");
+    expect(descriptions.trst_list_runs).toContain("attention-first");
+    expect(descriptions.trst_list_runs).toContain("all:true");
+    expect(descriptions.trst_list_runs).toContain("branches[]");
+    expect(descriptions.trst_list_runs).toContain("waits[]");
+    expect(descriptions.trst_list_runs).toContain("trst_watch");
     expect(descriptions.trst_watch).toContain("Blocking wait-for-attention");
     expect(descriptions.trst_watch).not.toContain("blocks until the run finishes or needs you");
     expect(descriptions.trst_watch).not.toContain("covers the whole budget");
@@ -418,7 +426,7 @@ describe("MCP server contract", () => {
     expect(properties.cursor?.description).toContain(".trailstep/mcp/.cursor");
   });
 
-  it("sends server instructions teaching the six-tool call budget and loop", async () => {
+  it("sends server instructions teaching the seven-tool call budget and loop", async () => {
     const client = await connectedClient(tmpProject("mcp-contract-"));
     const instructions = client.getInstructions();
     expect(instructions).toContain(INSTRUCTIONS_RESOURCE_URI);
@@ -426,6 +434,7 @@ describe("MCP server contract", () => {
       "trst_list_workflows",
       "trst_describe_workflow",
       "trst_run_workflow",
+      "trst_list_runs",
       "trst_watch",
       "trst_answer",
       "trst_resume",
@@ -1053,6 +1062,7 @@ describe("MCP server contract", () => {
     expect(text).toContain("generic");
     expect(text).toContain('"list": "trst_list_workflows"');
     expect(text).toContain('"describe": "trst_describe_workflow"');
+    expect(text).toContain('"list_runs": "trst_list_runs"');
     expect(text).toContain('"watch": "trst_watch"');
     expect(text).toContain('"answer": "trst_answer"');
     expect(text).toContain('"resume": "trst_resume"');
@@ -1086,10 +1096,12 @@ describe("MCP server contract", () => {
     expect(INSTRUCTIONS_FALLBACK).toContain("trst_watch");
     expect(INSTRUCTIONS_FALLBACK).toContain("trst_answer");
     expect(INSTRUCTIONS_FALLBACK).toContain("trst_resume");
+    expect(INSTRUCTIONS_FALLBACK).toContain("trst_list_runs");
     expect(INSTRUCTIONS_FALLBACK).toContain("trst_list_workflows");
     expect(INSTRUCTIONS_FALLBACK).toContain("trst_describe_workflow");
     expect(INSTRUCTIONS_FALLBACK).toContain('"list": "trst_list_workflows"');
     expect(INSTRUCTIONS_FALLBACK).toContain('"describe": "trst_describe_workflow"');
+    expect(INSTRUCTIONS_FALLBACK).toContain('"list_runs": "trst_list_runs"');
     expect(INSTRUCTIONS_FALLBACK).toContain('"watch": "trst_watch"');
     expect(INSTRUCTIONS_FALLBACK).toContain('"answer": "trst_answer"');
     expect(INSTRUCTIONS_FALLBACK).toContain('"resume": "trst_resume"');
@@ -1113,6 +1125,7 @@ describe("MCP server contract", () => {
     const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
     expect(readme).toContain("trst_list_workflows");
     expect(readme).toContain("trst_describe_workflow");
+    expect(readme).toContain("trst_list_runs");
     expect(readme).toContain("continueAfterAnswer");
     expect(readme).toContain(
       "returns only for waiting (attention default), terminal, crashed, timeout budget expiry, or caller abort",

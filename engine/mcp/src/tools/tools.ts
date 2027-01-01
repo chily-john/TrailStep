@@ -1,9 +1,10 @@
 /**
- * Front door for the fixed six-tool MCP surface and its dispatch contract.
+ * Front door for the fixed seven-tool MCP surface and its dispatch contract.
  *
  * `@trailstep/mcp` is a thin wrapper: every tool spawns the CLI machine
  * contract — `trailstep workflows list/describe --json`,
- * `trailstep watch <runId> --json ...`, `trailstep answer --machine-json`, and
+ * `trailstep watch <runId> --json ...`, `trailstep ps --json`,
+ * `trailstep answer --machine-json`, and
  * `trailstep continue --background --machine-json`. No tool owns state
  * classification, resolution, cursor persistence, or watch semantics.
  */
@@ -14,7 +15,7 @@ import { trstAnswer, trstResume } from "./run_control.js";
 import { runWorkflowTool } from "./run_workflow.js";
 import { MCP_TOOL_NAMES } from "./tool_definitions.js";
 import { errorEnvelope, ToolReportError } from "./tool_result.js";
-import { type TrstWatchProgress, trst_watch } from "./trst_watch.js";
+import { type TrstWatchProgress, trst_watch, trstListRuns } from "./trst_watch.js";
 
 export {
   GENERIC_MCP_TOOL_DEFINITIONS,
@@ -130,6 +131,8 @@ export async function dispatchGenericTool(
       return await dispatchDescribeWorkflow(args, options);
     case MCP_TOOL_NAMES.runWorkflow:
       return await dispatchRunWorkflow(args, options);
+    case MCP_TOOL_NAMES.listRuns:
+      return await dispatchListRuns(args, options);
     case MCP_TOOL_NAMES.watch:
       return await dispatchWatch(args, options);
     case MCP_TOOL_NAMES.answer:
@@ -239,6 +242,30 @@ async function dispatchRunWorkflow(
     status: result.status,
     workflow,
   };
+}
+
+async function dispatchListRuns(
+  args: Record<string, unknown>,
+  context: ToolDispatchOptions,
+): Promise<Record<string, unknown>> {
+  if (args.all !== undefined && typeof args.all !== "boolean") {
+    throw new ToolReportError(
+      errorEnvelope("usage_error", "trst_list_runs: `all` must be a boolean when provided."),
+    );
+  }
+  try {
+    return await trstListRuns({
+      ...(args.all === true ? { all: true } : {}),
+      cwd: context.cwd,
+      ...(context.homeDir === undefined ? {} : { homeDir: context.homeDir }),
+    });
+  } catch (error) {
+    if (error instanceof ToolReportError) {
+      throw error;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ToolReportError(errorEnvelope("list_runs_failed", message));
+  }
 }
 
 async function dispatchWatch(
@@ -375,6 +402,7 @@ export { trstDescribeWorkflow, trstListWorkflows } from "./discovery.js";
 export { trstAnswer, trstResume } from "./run_control.js";
 export { type ErrorEnvelope, errorEnvelope, ToolReportError } from "./tool_result.js";
 export {
+  type TrstListRunsOptions,
   type TrstWatchCrash,
   type TrstWatchCrashCode,
   type TrstWatchDigestEntry,
@@ -389,4 +417,5 @@ export {
   type TrstWatchWait,
   type TrstWatchWaitFor,
   trst_watch,
+  trstListRuns,
 } from "./trst_watch.js";

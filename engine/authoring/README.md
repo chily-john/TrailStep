@@ -112,7 +112,7 @@ export const summarizeRequestStep = step({ id: "summarize-request" })
 
 Add optional `tags` to `defineWorkflow(...)` to improve discovery. TrailStep normalizes tags (trim, lowercase, drop empties, dedupe, stable first-seen order) through `normalizeWorkflowTags`; CLI `workflows list`/`workflows describe <ref>` and the MCP discovery tools return the normalized values, while descriptions without tags remain discoverable.
 
-For agent workflow discovery, use the TrailStep MCP server's six static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_watch`, `trst_answer`, `trst_resume`), the CLI `workflows list`/`workflows describe <ref>` commands, and the packaged skills.
+For agent workflow discovery, use the TrailStep MCP server's seven static tools (`trst_list_workflows`, `trst_describe_workflow`, `trst_run_workflow`, `trst_list_runs`, `trst_watch`, `trst_answer`, `trst_resume`), the CLI `workflows list`/`workflows describe <ref>` commands, and the packaged skills.
 
 ## Prompt execution overrides
 

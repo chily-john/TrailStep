@@ -63,11 +63,12 @@ describe("MCP thin-wrapper architecture guard", () => {
     expect(runControlSource).not.toContain("acquireResumeClaim");
   });
 
-  it("defines exactly the six static tools at source with no per-workflow loader", async () => {
+  it("defines exactly the seven static tools at source with no per-workflow loader", async () => {
     expect(Object.values(MCP_TOOL_NAMES)).toEqual([
       "trst_list_workflows",
       "trst_describe_workflow",
       "trst_run_workflow",
+      "trst_list_runs",
       "trst_watch",
       "trst_answer",
       "trst_resume",

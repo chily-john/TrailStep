@@ -16,6 +16,7 @@ export {
   type ResolveCliEntryOptions,
   resolveCliEntry,
   TRAILSTEP_CLI_ENTRY_ENV,
+  type TrstListRunsOptions,
   type TrstWatchCrash,
   type TrstWatchCrashCode,
   type TrstWatchDigestEntry,
@@ -32,6 +33,7 @@ export {
   trst_watch,
   trstAnswer as trst_answer,
   trstDescribeWorkflow as trst_describe_workflow,
+  trstListRuns as trst_list_runs,
   trstListWorkflows as trst_list_workflows,
   trstResume as trst_resume,
 } from "./tools/tools.js";

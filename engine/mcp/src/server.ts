@@ -1,10 +1,11 @@
 /**
- * TrailStep MCP server — fixed six-tool thin wrapper surface.
+ * TrailStep MCP server — fixed seven-tool thin wrapper surface.
  *
  * Uses the low-level `Server` from @modelcontextprotocol/sdk with explicit
- * `setRequestHandler` registrations. ListTools is static (the exact six tools:
- * trst_list_workflows, trst_describe_workflow, trst_run_workflow, trst_watch,
- * trst_answer, trst_resume); workflow add/remove is reflected by the next
+ * `setRequestHandler` registrations. ListTools is static (the exact seven tools:
+ * trst_list_workflows, trst_describe_workflow, trst_run_workflow,
+ * trst_list_runs, trst_watch, trst_answer, trst_resume); workflow add/remove is
+ * reflected by the next
  * discovery call through the CLI, with no MCP re-handshake. CallTool dispatches
  * to the CLI spawn wrappers and maps exit 0 payloads to `structuredContent`
  * plus serialized JSON text, and failures to `isError` error-envelope text.
@@ -40,7 +41,7 @@ export {
   PROJECT_RESOURCE_URI,
 } from "./tools/tools.js";
 
-/** Static tool registry: the fixed six MCP tools. */
+/** Static tool registry: the fixed seven MCP tools. */
 export const tools: readonly McpToolDefinition[] = GENERIC_MCP_TOOL_DEFINITIONS;
 
 export interface CreateServerOptions {

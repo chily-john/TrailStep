@@ -612,7 +612,7 @@ await runPackageTest(
   "test/surface-smoke.test.ts",
   "MCP in-memory smoke",
 );
-console.log("[smoke:surface] MCP in-memory six-tool smoke ok");
+console.log("[smoke:surface] MCP in-memory seven-tool smoke ok");
 await runPackageTest(
   runManaged,
   "@trailstep/dashboard",

@@ -143,6 +143,7 @@ describe("mcp command (foreground stdio server)", () => {
         "trst_list_workflows",
         "trst_describe_workflow",
         "trst_run_workflow",
+        "trst_list_runs",
         "trst_watch",
         "trst_answer",
         "trst_resume",
@@ -192,6 +193,7 @@ describe("mcp command (foreground stdio server)", () => {
         "trst_list_workflows",
         "trst_describe_workflow",
         "trst_run_workflow",
+        "trst_list_runs",
         "trst_watch",
         "trst_answer",
         "trst_resume",
@@ -217,7 +219,7 @@ describe("mcp command (foreground stdio server)", () => {
     const client = await spawnMcpClient(projectDir, { argv: ["mcp"], cwd: nestedCwd });
     try {
       const tools = (await client.listTools()).tools.map((tool) => tool.name);
-      expect(tools).toHaveLength(6);
+      expect(tools).toHaveLength(7);
       const resource = await client.readResource({ uri: "trailstep://project" });
       const text = (resource.contents as readonly { readonly text?: string }[])[0]?.text ?? "";
       expect(JSON.parse(text)).toEqual({ projectDir: resolve(projectDir) });

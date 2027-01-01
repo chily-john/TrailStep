@@ -32,6 +32,7 @@ export type AmbientProcess =
       cwd: () => string;
       env?: Record<string, string | undefined>;
       stdin?: { readonly isTTY?: boolean };
+      stdout?: { readonly isTTY?: boolean } | undefined;
     }
   | undefined;
 

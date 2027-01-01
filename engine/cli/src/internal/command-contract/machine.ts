@@ -87,31 +87,23 @@ export function argvRequestsMachineJson(argv: readonly string[]): boolean {
     readonly rejectedFlags?: Readonly<Record<string, string>>;
   };
   let unknownFlagTakesValue = false;
-  if (
-    token === "output" ||
-    token === "watch" ||
-    token === "runs" ||
-    token === "answer" ||
-    token === "continue" ||
-    token === "schedule"
-  ) {
-    spec = COMMAND_FLAG_SPECS[token];
-  } else if (token === "workflows") {
-    spec = COMMAND_FLAG_SPECS.workflows;
-  } else if (token === "pipe") {
-    spec = COMMAND_FLAG_SPECS.pipe;
-    unknownFlagTakesValue = true;
-  } else if (token === "run") {
-    spec = COMMAND_FLAG_SPECS.run;
-    unknownFlagTakesValue = true;
-  } else {
-    // The fallback dispatcher serves the bare `trailstep <workflow-ref>` run form.
-    const literal = COMMAND_CATALOG.find(
-      (entry) => entry.literal === token && entry.dispatch === "literal",
-    );
-    if (literal !== undefined) {
-      return false;
+  const catalogEntry = COMMAND_CATALOG.find(
+    (entry) =>
+      entry.literal === token &&
+      (entry.dispatch === "literal" || (entry.dispatch === "single-token" && argv.length === 1)),
+  );
+  if (catalogEntry !== undefined) {
+    // Every registered command parses machine mode from its own catalog flags;
+    // answer/continue expose --machine-json because their --json is a value.
+    spec = COMMAND_FLAG_SPECS[catalogEntry.literal];
+    // `pipe` accepts dynamic `--<input-key> <value>` flags whose values may
+    // look like flags; treat unknown flags as taking a value.
+    if (catalogEntry.literal === "pipe") {
+      unknownFlagTakesValue = true;
     }
+  } else {
+    // The fallback dispatcher serves the bare `trailstep <workflow-ref>` run
+    // form (and the reserved `run` token); both accept dynamic input flags.
     spec = COMMAND_FLAG_SPECS.run;
     unknownFlagTakesValue = true;
   }

@@ -553,8 +553,9 @@ const _PINNED_CREATE_FLOWS_CONCEPTS = [
 ] as const satisfies readonly ConceptEntry[];
 
 /**
- * The mcp tree's N-3 roster, copied rather than read back: the fixed six static
- * tools share the one MCP tool definition shape; no per-workflow tools exist.
+ * The mcp tree's N-3 roster, copied rather than read back: the fixed seven
+ * static tools (including trst_list_runs over trailstep ps --json) share the one
+ * MCP tool definition shape; no per-workflow tools exist.
  */
 const _PINNED_MCP_CONCEPTS = [
   {
@@ -562,7 +563,7 @@ const _PINNED_MCP_CONCEPTS = [
     ownerPath: "engine/mcp/src/server.ts",
     symbols: ["McpToolDefinition", "tools"],
     status: "aligned",
-    note: "Every listed tool is one of the fixed six static tools: a name, description and JSON input/output schema.",
+    note: "Every listed tool is one of the fixed seven static tools (including `trst_list_runs`, a thin wrapper over `trailstep ps --json`): a name, description and JSON input/output schema.",
     distinctFrom: [],
   },
 ] as const satisfies readonly ConceptEntry[];
@@ -2187,7 +2188,7 @@ const PINNED_TREES = [
         ownerPath: "engine/mcp/src/server.ts",
         symbols: ["McpToolDefinition", "tools"],
         status: "aligned",
-        note: "Every listed tool is one of the fixed six static tools: a name, description and JSON input/output schema.",
+        note: "Every listed tool is one of the fixed seven static tools (including `trst_list_runs`, a thin wrapper over `trailstep ps --json`): a name, description and JSON input/output schema.",
         distinctFrom: [],
       },
     ],

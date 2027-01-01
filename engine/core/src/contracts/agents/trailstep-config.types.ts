@@ -162,7 +162,7 @@ export interface TrailStepStorageConfig {
 }
 
 export interface TrailStepMcpConfig {
-  /** Legacy MCP tool-mode keys are ignored; the server exposes the fixed six-tool surface. */
+  /** Legacy MCP tool-mode keys are ignored; the server exposes the fixed seven-tool surface. */
   readonly [key: string]: unknown;
 }
 

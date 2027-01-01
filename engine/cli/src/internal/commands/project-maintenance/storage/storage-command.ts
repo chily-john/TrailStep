@@ -19,9 +19,11 @@ import {
   CliCommandError,
   CliUsageError,
   COMMAND_FLAG_SPECS,
+  emitMachineSuccess,
 } from "../../../command-contract/command-contract.js";
 import { loadTrailStepConfig } from "../../../project/config/config.js";
 import { projectWorkspace } from "../../../project/scope/scope.js";
+import { createCliStorageLifecycleCleanerInvoker } from "../../../project/storage-lifecycle/cleaners/cleaners.js";
 import {
   countStorageLifecycleFailures,
   recordStorageLifecycleOutcome,
@@ -34,15 +36,17 @@ interface StorageArgs {
   readonly subcommand?: "status" | "gc" | "restore" | "pin" | "unpin" | "delete";
   readonly runId?: string;
   readonly dryRun?: boolean;
+  readonly json?: boolean;
 }
 
 const STORAGE_DRY_RUN_FLAG = COMMAND_FLAG_SPECS.storage.booleanFlags[0];
+const STORAGE_JSON_FLAG = COMMAND_FLAG_SPECS.storage.booleanFlags[1];
 
 const USAGE = `Usage: trailstep storage <status|gc|restore|pin|unpin|delete> [options]
 
 Commands:
-  trailstep storage status
-  trailstep storage gc ${STORAGE_DRY_RUN_FLAG}
+  trailstep storage status [--json]
+  trailstep storage gc [--dry-run] [--json]
   trailstep storage gc
   trailstep storage restore <runId>
   trailstep storage pin <runId>
@@ -63,18 +67,31 @@ export const storageCommand: CliCommand<StorageArgs> = {
       throw new CliUsageError(USAGE);
     }
     if (subcommand === "gc") {
-      if (rest.length > 1 || (rest.length === 1 && rest[0] !== STORAGE_DRY_RUN_FLAG)) {
-        throw new CliUsageError(`Usage: trailstep storage gc [${STORAGE_DRY_RUN_FLAG}]`);
+      let dryRun = false;
+      let json = false;
+      for (const argument of rest) {
+        if (argument === STORAGE_DRY_RUN_FLAG) {
+          dryRun = true;
+          continue;
+        }
+        if (argument === STORAGE_JSON_FLAG) {
+          json = true;
+          continue;
+        }
+        throw new CliUsageError(`Usage: trailstep storage gc [${STORAGE_DRY_RUN_FLAG}] [--json]`);
       }
-      return { subcommand, dryRun: rest[0] === STORAGE_DRY_RUN_FLAG };
+      return { subcommand, dryRun, json };
     }
     if (subcommand === "status") {
-      if (rest.length !== 0) {
-        throw new CliUsageError("Usage: trailstep storage status");
+      if (rest.length === 0) {
+        return { subcommand, json: false };
       }
-      return { subcommand };
+      if (rest.length === 1 && rest[0] === STORAGE_JSON_FLAG) {
+        return { subcommand, json: true };
+      }
+      throw new CliUsageError("Usage: trailstep storage status [--json]");
     }
-    if (rest.length !== 1 || !rest[0]) {
+    if (rest.length !== 1 || !rest[0] || rest[0].startsWith("-")) {
       throw new CliUsageError(`Usage: trailstep storage ${subcommand} <runId>`);
     }
     return { subcommand, runId: rest[0] };
@@ -92,13 +109,19 @@ export const storageCommand: CliCommand<StorageArgs> = {
       homeDir: workspace.homeDir,
     });
     const policy = resolveStorageLifecyclePolicy(config?.storage?.lifecycle);
+    const cleanerInvoker = createCliStorageLifecycleCleanerInvoker();
+    const json = args.json === true;
 
     if (selected === "status") {
       const status = await readStorageLifecycleStatus({
         cwd: workspace.projectRoot,
         runsRoot,
         policy,
+        cleanerInvoker,
       });
+      if (json) {
+        return emitMachineSuccess(context.io, buildStatusMachinePayload(status));
+      }
       writeStatus(context, status);
       writeStorageWarnings(context, status.warnings ?? []);
       return 0;
@@ -112,7 +135,11 @@ export const storageCommand: CliCommand<StorageArgs> = {
           runsRoot,
           policy,
           dryRun: true,
+          cleanerInvoker,
         });
+        if (json) {
+          return emitMachineSuccess(context.io, buildApplyMachinePayload(result, true));
+        }
         renderLifecycleApply(context, result, true, policy.enabled);
         return 0;
       }
@@ -127,6 +154,9 @@ export const storageCommand: CliCommand<StorageArgs> = {
         );
       }
       if (lock === undefined) {
+        if (json) {
+          return emitMachineSuccess(context.io, buildLockedMachinePayload());
+        }
         context.io.writeError(
           "trailstep: lifecycle sweep skipped: another sweep holds the lock; no storage lifecycle actions were applied.",
         );
@@ -140,8 +170,11 @@ export const storageCommand: CliCommand<StorageArgs> = {
           policy,
           dryRun: false,
           now,
+          cleanerInvoker,
         });
-        renderLifecycleApply(context, result, false, policy.enabled);
+        if (!json) {
+          renderLifecycleApply(context, result, false, policy.enabled);
+        }
         const failures = countStorageLifecycleFailures(result);
         const cleaners = summarizeStorageLifecycleCleaners(result.cleaners, {
           lastRunAt: now.toISOString(),
@@ -152,8 +185,11 @@ export const storageCommand: CliCommand<StorageArgs> = {
           failures,
           ...(cleaners === undefined ? {} : { cleaners }),
         });
-        if (!recorded) {
+        if (!recorded && !json) {
           context.io.writeError("trailstep: could not record storage lifecycle state.");
+        }
+        if (json) {
+          return emitMachineSuccess(context.io, buildApplyMachinePayload(result, false));
         }
       } finally {
         await releaseStorageLifecycleLockHandle(lock);
@@ -276,9 +312,55 @@ function writeStatus(context: CliCommandContext, status: StorageLifecycleStatus)
   );
   for (const cleaner of status.cleaners ?? []) {
     context.io.writeLine(
-      `[${cleaner.ref}] ${cleaner.outcome}: ${cleaner.actions.length} actions, ${cleaner.skipped.length} skipped, ${cleaner.failures.length} failures`,
+      `[${cleaner.ref}] ${cleaner.outcome}: ${cleaner.actions.length} actions, ${cleaner.skipped.length} skipped, ${cleaner.failures.length} failures${cleaner.summary === undefined ? "" : ` (${cleaner.summary})`}`,
     );
   }
+}
+
+function buildStatusMachinePayload(status: StorageLifecycleStatus): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    runsRoot: status.runsRoot,
+    enabled: status.enabled,
+    hotRuns: status.hotRuns,
+    archivedRuns: status.archivedRuns,
+    pinnedRuns: status.pinnedRuns,
+    tmpHotEntries: status.tmpHotEntries,
+    tmpArchivedEntries: status.tmpArchivedEntries,
+    reclaimedEntries: status.reclaimedEntries,
+    pendingActions: status.pendingActions,
+    pendingActionBreakdown: status.pendingActionBreakdown,
+    ...(status.warnings === undefined ? {} : { warnings: status.warnings }),
+    cleaners: status.cleaners ?? [],
+  };
+}
+
+function buildApplyMachinePayload(
+  result: Awaited<ReturnType<typeof applyStorageLifecycle>>,
+  dryRun: boolean,
+): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    dryRun,
+    planned: result.planned,
+    applied: dryRun ? [] : result.applied,
+    failures: result.failures,
+    warnings: result.warnings,
+    cleaners: result.cleaners ?? [],
+  };
+}
+
+function buildLockedMachinePayload(): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    dryRun: false,
+    skipped: "locked",
+    planned: [],
+    applied: [],
+    failures: [],
+    warnings: [],
+    cleaners: [],
+  };
 }
 
 function writeActions(

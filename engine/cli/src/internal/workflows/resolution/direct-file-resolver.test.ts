@@ -258,4 +258,13 @@ describe("loadDirectWorkflowFile", () => {
       /Direct workflow source not found:/,
     );
   });
+
+  it("rejects malformed direct module references through the shared parser", async ({ task }) => {
+    const cwd = join(TEST_ROOT, task.id);
+    for (const rawRef of ["./workflows/review.mjs#", "#review", "./workflows/review.mjs#one#two"]) {
+      await expect(loadDirectWorkflowFile(rawRef, { cwd })).rejects.toThrow(
+        /Invalid direct module reference/,
+      );
+    }
+  });
 });

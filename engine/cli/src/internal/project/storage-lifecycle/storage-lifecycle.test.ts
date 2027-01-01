@@ -671,7 +671,7 @@ describe("automatic storage lifecycle trigger", () => {
 
     expect(result.status).toBe("ran");
     expect(result.applyResult?.cleaners?.map((cleaner) => [cleaner.ref, cleaner.outcome])).toEqual([
-      ["pkg#cleaner", "runtime-error"],
+      ["pkg#cleaner", "resolution-error"],
     ]);
     expect(warnings.join("\n")).toContain("pkg#cleaner");
     await expect(readStorageLifecycleState(cwd)).resolves.toEqual({
@@ -682,7 +682,7 @@ describe("automatic storage lifecycle trigger", () => {
       failures: 1,
       cleaners: {
         "pkg#cleaner": {
-          outcome: "runtime-error",
+          outcome: "resolution-error",
           actions: 0,
           skipped: 0,
           failures: 1,

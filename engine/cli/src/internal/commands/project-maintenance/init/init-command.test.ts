@@ -2005,6 +2005,57 @@ describe("initCommand", () => {
     expect(lines.some((line) => line.includes("--global") || line.includes(" -g"))).toBe(false);
   });
 
+  it("preserves existing storage.lifecycle.cleaners and omits them when absent", async ({
+    task,
+  }) => {
+    const cleaners = [
+      { ref: "./fixtures/cleaner.mjs#clean", options: { keep: true }, timeoutMs: 5000 },
+    ];
+    const preservedCwd = join(TEST_ROOT, `${task.id}-cleaners-preserved-${randomUUID()}`);
+    await mkdir(preservedCwd, { recursive: true });
+    await markProjectRoot(preservedCwd);
+    await mkdir(resolve(preservedCwd, ".trailstep"), { recursive: true });
+    await writeFile(
+      resolve(preservedCwd, ".trailstep", "config.json"),
+      `${JSON.stringify({ storage: { lifecycle: { cleaners } } }, null, 2)}\n`,
+      "utf8",
+    );
+    const preservedCommand = resolveCommand(["init", "--yes", "--scope", "project"]);
+    const preservedCode = await preservedCommand.run(
+      preservedCommand.parseArgs(["init", "--yes", "--scope", "project"]) as never,
+      {
+        cwd: preservedCwd,
+        homeDir: join(preservedCwd, "home"),
+        io: { writeLine: () => undefined, writeError: () => undefined },
+        packageCommandRunner: stubClaudeProviderPackage([]),
+      },
+    );
+    expect(preservedCode).toBe(0);
+    expect(await readJson(resolve(preservedCwd, ".trailstep", "config.json"))).toMatchObject({
+      storage: { lifecycle: { cleaners } },
+    });
+
+    const omittedCwd = join(TEST_ROOT, `${task.id}-cleaners-omitted-${randomUUID()}`);
+    await mkdir(omittedCwd, { recursive: true });
+    await markProjectRoot(omittedCwd);
+    const omittedCommand = resolveCommand(["init", "--yes", "--scope", "project"]);
+    const omittedCode = await omittedCommand.run(
+      omittedCommand.parseArgs(["init", "--yes", "--scope", "project"]) as never,
+      {
+        cwd: omittedCwd,
+        homeDir: join(omittedCwd, "home"),
+        io: { writeLine: () => undefined, writeError: () => undefined },
+        packageCommandRunner: stubClaudeProviderPackage([]),
+      },
+    );
+    expect(omittedCode).toBe(0);
+    const omitted = (await readJson(resolve(omittedCwd, ".trailstep", "config.json"))) as {
+      readonly storage?: { readonly lifecycle?: Record<string, unknown> };
+    };
+    expect(omitted.storage?.lifecycle).toEqual(DEFAULT_STORAGE_LIFECYCLE_CONFIG);
+    expect(omitted.storage?.lifecycle).not.toHaveProperty("cleaners");
+  });
+
   it("init --yes installs skills only with --install-skill", async ({ task }) => {
     const cwd = join(TEST_ROOT, `${task.id}-${randomUUID()}`);
     await mkdir(cwd, { recursive: true });

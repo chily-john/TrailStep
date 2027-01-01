@@ -14,6 +14,7 @@ import {
   writeStorageLifecycleState,
 } from "@trailstep/core";
 import { loadTrailStepConfig } from "../config/config.js";
+import { createCliStorageLifecycleCleanerInvoker } from "./cleaners/cleaners.js";
 
 export type StorageLifecycleWarningWriter = (line: string) => void;
 
@@ -199,6 +200,7 @@ export async function runStorageLifecycleIfDue(
         runsRoot: options.runsRoot ?? trailstepRunsRootPath(options.projectRoot),
         policy,
         now,
+        cleanerInvoker: createCliStorageLifecycleCleanerInvoker(),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

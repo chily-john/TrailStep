@@ -110,7 +110,7 @@ export const COMMAND_FLAG_SPECS = {
   },
   "skill-check": { booleanFlags: [], valueFlags: [] },
   storage: {
-    booleanFlags: ["--dry-run"],
+    booleanFlags: ["--dry-run", "--json"],
     valueFlags: [],
   },
   schedule: {
@@ -394,8 +394,8 @@ export const COMMAND_CATALOG = [
     dispatch: "literal",
     flags: COMMAND_FLAG_SPECS.storage,
     usage: [
-      "trailstep storage status",
-      "trailstep storage gc [--dry-run]",
+      "trailstep storage status [--json]",
+      "trailstep storage gc [--dry-run] [--json]",
       "trailstep storage restore <runId>",
       "trailstep storage pin <runId>",
       "trailstep storage unpin <runId>",

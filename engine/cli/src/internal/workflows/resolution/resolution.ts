@@ -4,6 +4,7 @@ import { isDirectWorkflowFileReference, lookupRegisteredWorkflowTarget } from "@
 import { CliCommandError, CliUsageError } from "../../command-contract/command-contract.js";
 import { packageInstallRootForMetadata } from "../../packages/installer/installer.js";
 import { loadTrailStepProjectConfig } from "../../project/config/config.js";
+import { parseManifestTarget as parsePackageManifestTarget } from "../../project/package-manifest/package-manifest.js";
 import { GLOBAL_REGISTRY_SCOPES, PROJECT_REGISTRY_SCOPES } from "../../project/scope/scope.js";
 import type { WorkflowPackageRegistryMetadata } from "../../workflow-vocabulary/workflow-vocabulary.js";
 import { discoverWorkflows, resolveInstalledPackageManifest } from "../discovery/discovery.js";
@@ -17,7 +18,6 @@ import {
   hasBundleWorkflowManifest,
   type LoadBundleWorkflowOptions,
   loadBundleWorkflow,
-  parseManifestTarget,
   readBundleWorkflowManifest,
 } from "./bundle-resolver.js";
 import { loadDirectWorkflowFile } from "./direct-file-resolver.js";
@@ -185,7 +185,12 @@ async function readManifestWorkflowKeysByExport(
         continue;
       }
       try {
-        const parsedTarget = parseManifestTarget(target, packageName, workflowName);
+        const parsedTarget = parsePackageManifestTarget(target, {
+          packageName,
+          section: "workflows",
+          targetName: workflowName,
+          packageDir: manifest.packageDir,
+        });
         if (!keysByExport.has(parsedTarget.exportName)) {
           keysByExport.set(parsedTarget.exportName, workflowName);
         }

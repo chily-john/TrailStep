@@ -162,8 +162,8 @@ trailstep retry <workflow-ref> <runName> [--failed | --branch <branchId> | --fre
 trailstep runs [--json]
 trailstep mcp [--project <path>]
 trailstep skill-check
-trailstep storage status
-trailstep storage gc [--dry-run]
+trailstep storage status [--json]
+trailstep storage gc [--dry-run] [--json]
 trailstep storage restore <runId>
 trailstep storage pin <runId>
 trailstep storage unpin <runId>

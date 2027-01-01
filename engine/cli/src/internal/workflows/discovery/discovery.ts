@@ -1,10 +1,9 @@
-import { accessSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { type authoring, isPlainObject, isRecord } from "@trailstep/core";
+import { resolvePackageManifestPath } from "../../project/package-manifest/package-manifest.js";
 
 import { isWorkflow } from "./workflow-validator.js";
 
@@ -112,8 +111,10 @@ export async function resolveInstalledPackageManifest(
   packageName: string,
   cwd: string,
 ): Promise<InstalledPackageManifest | undefined> {
-  const packageJsonPath = resolvePackageJson(packageName, cwd);
-  if (packageJsonPath === undefined) {
+  let packageJsonPath: string;
+  try {
+    packageJsonPath = resolvePackageManifestPath(packageName, { cwd });
+  } catch {
     return undefined;
   }
 
@@ -126,48 +127,6 @@ export async function resolveInstalledPackageManifest(
     };
   } catch {
     return undefined;
-  }
-}
-
-function resolvePackageJson(packageName: string, cwd: string): string | undefined {
-  const requireFromCwd = createRequire(resolve(cwd, "package.json"));
-
-  try {
-    return requireFromCwd.resolve(`${packageName}/package.json`);
-  } catch {
-    try {
-      return findPackageJson(dirname(requireFromCwd.resolve(packageName)));
-    } catch {
-      const conventionalPackageJson = join(
-        cwd,
-        "node_modules",
-        ...packageName.split("/"),
-        "package.json",
-      );
-      try {
-        accessSync(conventionalPackageJson);
-        return conventionalPackageJson;
-      } catch {
-        return undefined;
-      }
-    }
-  }
-}
-
-function findPackageJson(startDir: string): string | undefined {
-  let currentDir = resolve(startDir);
-  while (true) {
-    const candidate = join(currentDir, "package.json");
-    try {
-      accessSync(candidate);
-      return candidate;
-    } catch {
-      const parentDir = dirname(currentDir);
-      if (parentDir === currentDir) {
-        return undefined;
-      }
-      currentDir = parentDir;
-    }
   }
 }
 

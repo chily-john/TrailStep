@@ -54,13 +54,7 @@ export {
   writeStorageLifecycleLock,
   writeStorageLifecycleState,
 } from "./state.js";
-export type {
-  StorageEligibilityAssessment,
-  StorageEligibilityCode,
-  StorageEventReadStatus,
-  StorageLockObservation,
-  StorageTrackObservation,
-} from "./storage/storage.js";
+export type { StorageEligibilityAssessment } from "./storage/storage.js";
 export {
   archiveRun,
   assessStorageEligibility,

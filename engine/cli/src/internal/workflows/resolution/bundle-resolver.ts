@@ -69,6 +69,12 @@ export async function loadBundleWorkflow(
         { cause: error },
       );
     }
+    if (error instanceof PackageManifestError && error.code === "manifest_target_invalid") {
+      throw new WorkflowResolutionError(
+        `Invalid bundle manifest target for ${specifier.packageName}#${specifier.workflowName}: expected <relative-module-path>#<exportName>.`,
+        { cause: error },
+      );
+    }
     throw wrapManifestError(error, specifier.packageName);
   }
 
@@ -152,6 +158,13 @@ function resolveBundlePackageJsonPath(
     });
   } catch (error) {
     if (error instanceof PackageManifestError) {
+      if (isLocalBundlePackageReference(packageName)) {
+        const candidate = resolve(options.cwd, packageName, "package.json");
+        throw new WorkflowResolutionError(
+          `Unable to read bundle package manifest for ${packageName}: ${candidate}`,
+          { cause: error },
+        );
+      }
       if (error.code === "package_not_found") {
         throw new WorkflowResolutionError(`Bundle package not found: ${packageName}`, {
           cause: error,
@@ -164,6 +177,17 @@ function resolveBundlePackageJsonPath(
     }
     throw error;
   }
+}
+
+function isLocalBundlePackageReference(packageName: string): boolean {
+  return (
+    packageName.startsWith("./") ||
+    packageName.startsWith("../") ||
+    packageName.startsWith(".\\") ||
+    packageName.startsWith("..\\") ||
+    isAbsolute(packageName) ||
+    /^[A-Za-z]:[\\/]/u.test(packageName)
+  );
 }
 
 async function readPackageJson(path: string, packageName: string): Promise<unknown> {
@@ -370,8 +394,14 @@ function readOptionalBundleWorkflowManifest(
     );
   }
 
-  if (packageJson.trailstep === undefined) {
+  const trailstep = packageJson.trailstep;
+  if (trailstep === undefined) {
     return undefined;
+  }
+  if (!isPlainObject(trailstep) || !isPlainObject(trailstep.workflows)) {
+    throw new WorkflowResolutionError(
+      `Missing trailstep.workflows manifest metadata in bundle package: ${packageName}`,
+    );
   }
 
   try {

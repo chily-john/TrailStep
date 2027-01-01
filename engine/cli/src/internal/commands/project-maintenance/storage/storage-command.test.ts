@@ -888,6 +888,41 @@ describe("storage command configured cleaners", () => {
     await expect(readStorageLifecycleState(cwd)).resolves.toBeUndefined();
   });
 
+  it("reports invalid cleaner config as one machine error without running storage", async ({
+    task,
+  }) => {
+    const cwd = await setupStorageProject(task, "machine-invalid-cleaner-config");
+    await writeLifecycleConfig(cwd, {
+      enabled: true,
+      archiveAfter: false,
+      deleteAfter: false,
+      cleaners: [{ ref: cleanerRef, argv: ["--unsupported"] }],
+    });
+
+    for (const argv of [
+      ["storage", "status", "--json"],
+      ["storage", "gc", "--json"],
+      ["storage", "gc", "--dry-run", "--json"],
+    ]) {
+      const result = await runStorage(cwd, argv);
+      expect(result.exitCode).toBe(1);
+      expect(result.lines).toEqual([]);
+      expect(result.errors).toHaveLength(1);
+      expect(JSON.parse(result.errors[0] as string)).toMatchObject({
+        error: {
+          code: "config_error",
+          message: expect.stringMatching(
+            /storage\.lifecycle\.cleaners\.0\.argv is not a supported cleaner field/,
+          ),
+        },
+      });
+    }
+    await expect(readStorageLifecycleState(cwd)).resolves.toBeUndefined();
+    await expect(stat(join(cwd, ".trailstep", ".storage-lifecycle.lock"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
   it("rejects unsupported storage --json combinations as machine usage errors", async ({
     task,
   }) => {

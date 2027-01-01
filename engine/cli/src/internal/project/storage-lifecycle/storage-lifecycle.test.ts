@@ -656,6 +656,44 @@ describe("automatic storage lifecycle trigger", () => {
     });
   });
 
+  it("aggregates cleaner failures into state summaries and outcomes", async ({ task }) => {
+    const cwd = await setupProject(task, "cleaner-failures");
+    await writeConfig(cwd, "project", {
+      enabled: true,
+      archiveAfter: false,
+      deleteAfter: false,
+      tmp: { archiveAfter: false, deleteAfter: false },
+      cleaners: [{ ref: "pkg#cleaner" }],
+    });
+    const { options, warnings } = runOptions(cwd, "run");
+
+    const result = await runStorageLifecycleIfDue(options);
+
+    expect(result.status).toBe("ran");
+    expect(result.applyResult?.cleaners?.map((cleaner) => [cleaner.ref, cleaner.outcome])).toEqual([
+      ["pkg#cleaner", "runtime-error"],
+    ]);
+    expect(warnings.join("\n")).toContain("pkg#cleaner");
+    await expect(readStorageLifecycleState(cwd)).resolves.toEqual({
+      schemaVersion: 1,
+      lastRunAt: NOW.toISOString(),
+      lastEntry: "run",
+      lastOutcome: "completed-with-failures",
+      failures: 1,
+      cleaners: {
+        "pkg#cleaner": {
+          outcome: "runtime-error",
+          actions: 0,
+          skipped: 0,
+          failures: 1,
+          warnings: 0,
+          lastRunAt: NOW.toISOString(),
+          lastEntry: "run",
+        },
+      },
+    });
+  });
+
   it("keeps registered state/lock files unclaimed by a later sweep", async ({ task }) => {
     const cwd = await setupProject(task, "registered-state");
     await writeStorageLifecycleState(cwd, {

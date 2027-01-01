@@ -54,6 +54,7 @@ export type {
   TrailStepProviderWorkingManifest,
   TrailStepSettings,
   TrailStepStorageConfig,
+  TrailStepStorageLifecycleCleanerConfig,
   TrailStepStorageLifecycleConfig,
   TrailStepStorageLifecycleRetentionConfig,
   TrailStepStorageLifecycleTmpConfig,

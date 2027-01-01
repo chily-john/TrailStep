@@ -64,6 +64,26 @@ describe("mergeConfigScopes", () => {
     expect(merged).toEqual({ agents: { default: [{ provider: "pi" }] } });
   });
 
+  it("replaces storage.lifecycle.cleaners arrays wholesale across scopes", () => {
+    const merged = mergeConfigScopes([
+      { storage: { lifecycle: { cleaners: [{ ref: "@mountain/flows#worktrees" }] } } },
+      {
+        storage: {
+          lifecycle: { cleaners: [{ ref: "./local.js#clean", timeoutMs: 1000 }] },
+        },
+      },
+    ]);
+
+    expect(merged).toEqual({
+      storage: {
+        lifecycle: { cleaners: [{ ref: "./local.js#clean", timeoutMs: 1000 }] },
+      },
+    });
+
+    const cleared = mergeConfigScopes([merged, { storage: { lifecycle: { cleaners: [] } } }]);
+    expect(cleared).toEqual({ storage: { lifecycle: { cleaners: [] } } });
+  });
+
   it("never lets undefined erase a defined value while null replaces it", () => {
     const merged = mergeConfigScopes([
       { settings: { timeout: 1000, retry: { maxAttempts: 3 } } },

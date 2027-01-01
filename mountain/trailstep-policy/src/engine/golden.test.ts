@@ -169,11 +169,15 @@ const CORE_TSCONFIG = join(REPO_ROOT, "engine", "core", "tsconfig.json");
 // -> 306/1407/845/562 (invocation-frame replay state machine and target-branch
 // helper added; run-continuation.types folded into step.types). Tolerance
 // windows keep their original widths.
+// Slice 1B (storage cleaner contracts, runName payload, cleaner envelope):
+// 306/1407/845/562 -> 311/1438/861/577 (storage cleaner contract family,
+// inventory and cleaner-envelope modules plus their front-door/API re-exports
+// and the runName/config edges; tolerance widths stay 5/15/10/10).
 const GOLDEN = {
-  files: { expected: 306, delta: 5 },
-  edges: { expected: 1407, delta: 15 },
-  valueEdges: { expected: 845, delta: 10 },
-  typeEdges: { expected: 562, delta: 10 },
+  files: { expected: 311, delta: 5 },
+  edges: { expected: 1438, delta: 15 },
+  valueEdges: { expected: 861, delta: 10 },
+  typeEdges: { expected: 577, delta: 10 },
 } as const;
 
 /** Re-measured with `ImportTypeNode` collection on the same tree. */
@@ -332,11 +336,13 @@ const GOLDEN = {
 // a value edge, 305/1384/826/558 -> 305/1384/827/557.
 // Slice 1A (bounded @trailstep/core invocation-frame replay):
 // 305/1384/827/557 -> 306/1407/845/562.
+// Slice 1B (storage cleaner contracts, runName payload, cleaner envelope):
+// 306/1407/845/562 -> 311/1438/861/577.
 const MEASURED = {
-  files: 306,
-  edges: 1407,
-  valueEdges: 845,
-  typeEdges: 562,
+  files: 311,
+  edges: 1438,
+  valueEdges: 861,
+  typeEdges: 577,
 } as const;
 
 function expectWithin(

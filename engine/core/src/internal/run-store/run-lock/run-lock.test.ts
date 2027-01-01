@@ -40,6 +40,15 @@ afterEach(async () => {
 });
 
 describe("run lock", () => {
+  it("imports RunLockOwnerState from the contract front door without re-exporting it", async () => {
+    const source = await readFile(join(import.meta.dirname, "run-lock.ts"), "utf8");
+    expect(source).toContain(
+      'import type { RunLockOwnerState } from "../../../contracts/trailstep/trailstep.js";',
+    );
+    expect(source).not.toMatch(/export\s+type\s+RunLockOwnerState\b/u);
+    expect(source).not.toMatch(/export\s+type\s*\{[^}]*RunLockOwnerState/u);
+  });
+
   it("acquires the lock in an empty run directory and records the current pid", async () => {
     const runDir = await makeRunDir();
 

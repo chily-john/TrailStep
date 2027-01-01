@@ -37,6 +37,8 @@ export interface RunInvocationOptions<TInput extends PlainObject, TOutput extend
   readonly continue?: { readonly runDir: string };
   readonly previousEvents: readonly Event[];
   readonly runId: string;
+  /** Requested base run name, used only when a fallback `workflow.started` is emitted. */
+  readonly runName?: string;
   readonly runDir: string;
   readonly emit: (event: Event) => Promise<void>;
   readonly runContext: RunContext;

@@ -105,8 +105,12 @@ export function globalStatePath(runDir: string): string {
   return join(runDir, "global-state.json");
 }
 
+export function branchStatesDirPath(runDir: string): string {
+  return join(runDir, "branches");
+}
+
 export function branchStatePath(runDir: string, branchId: string): string {
-  return join(runDir, "branches", `${branchId}.state.json`);
+  return join(branchStatesDirPath(runDir), `${branchId}.state.json`);
 }
 
 export function storageArchiveDir(runsRoot: string): string {

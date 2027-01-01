@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { RunLockOwnerState } from "../../../contracts/trailstep/trailstep.js";
 import { errorMessage, isNodeError, isPlainObject } from "../../../json/json.js";
 
 /**
@@ -30,15 +31,6 @@ export type AcquireRunLockResult =
   | { readonly status: "acquired"; readonly lock: RunLock }
   | { readonly status: "held"; readonly lock: RunLock }
   | { readonly status: "stale-replaced"; readonly lock: RunLock; readonly previous: RunLock };
-
-/**
- * Strict ownership observation for callers that mutate a run directory.
- *
- * `unknown` is deliberately distinct from `dead`: a mutation may proceed only
- * when absence is proved (`missing` or an assessable `dead` owner). This seam
- * does not widen the tolerant boolean `isRunLockLive` used by read-only callers.
- */
-export type RunLockOwnerState = "live" | "dead" | "unknown";
 
 export type RunLockObservation =
   | { readonly status: "missing" }

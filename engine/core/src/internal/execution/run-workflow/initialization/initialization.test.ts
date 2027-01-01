@@ -93,6 +93,37 @@ describe("run initialization scratch directory", () => {
     expect((await stat(initialized.session.tmpDir)).isDirectory()).toBe(true);
   });
 
+  it("carries the started payload runName into the session across continuation", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "trailstep-init-tmp-runname-"));
+    await initializeRunSession({
+      workflow,
+      input: {},
+      runName: "session-collision-run",
+      cwd,
+    });
+    const second = await initializeRunSession({
+      workflow,
+      input: {},
+      runName: "session-collision-run",
+      cwd,
+    });
+    if (second.status !== "ready") {
+      throw new Error(second.failure.message);
+    }
+    expect(second.session.runId).toBe("session-collision-run-2");
+    expect(second.session.runName).toBe("session-collision-run");
+
+    const continued = await initializeRunSession({
+      workflow,
+      continue: { runDir: second.session.runDir },
+    });
+    if (continued.status !== "ready") {
+      throw new Error(continued.failure.message);
+    }
+    expect(continued.session.runId).toBe("session-collision-run-2");
+    expect(continued.session.runName).toBe("session-collision-run");
+  });
+
   it("rolls back the fresh run directory when scratch directory creation fails", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "trailstep-init-tmp-fail-"));
     await mkdir(join(cwd, ".trailstep"), { recursive: true });

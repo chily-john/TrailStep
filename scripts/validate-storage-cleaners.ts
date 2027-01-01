@@ -15,6 +15,7 @@
 // are removed in `finally`; node builtins only, no relative runtime imports.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -301,8 +302,7 @@ function assertSkip(cleaner: CleanerResult, target: string, reason: string, owne
   );
 }
 
-async function snapshotProject(project: string): Promise<string[]> {
-  const skip = new Set([".trailstep/worktrees", "manual-worktree"]);
+async function snapshotTree(root: string, skip: ReadonlySet<string>): Promise<string[]> {
   const entries: string[] = [];
   const walk = async (dir: string, rel: string): Promise<void> => {
     const dirents = await readdir(dir, { withFileTypes: true });
@@ -316,12 +316,39 @@ async function snapshotProject(project: string): Promise<string[]> {
         entries.push(`${childRel}/`);
         await walk(join(dir, entry.name), childRel);
       } else {
-        entries.push(childRel);
+        const content = await readFile(join(dir, entry.name));
+        const digest = createHash("sha256").update(content).digest("hex");
+        entries.push(`${childRel}:${digest}`);
       }
     }
   };
-  await walk(project, "");
+  await walk(root, "");
   return entries;
+}
+
+async function snapshotProject(project: string): Promise<string[]> {
+  return snapshotTree(project, new Set([".trailstep/worktrees", "manual-worktree"]));
+}
+
+interface WorktreeSnapshot {
+  readonly head: string;
+  readonly status: string;
+  readonly files: readonly string[];
+}
+
+async function snapshotWorktrees(
+  worktrees: readonly string[],
+  env: Env,
+): Promise<Record<string, WorktreeSnapshot>> {
+  const snapshots: Record<string, WorktreeSnapshot> = {};
+  for (const path of [...worktrees].sort((left, right) => left.localeCompare(right))) {
+    snapshots[path] = {
+      head: git(path, ["rev-parse", "HEAD"], env),
+      status: git(path, ["status", "--porcelain"], env),
+      files: await snapshotTree(path, new Set()),
+    };
+  }
+  return snapshots;
 }
 
 function gitSnapshot(project: string, env: Env): JsonObject {
@@ -542,14 +569,26 @@ async function runValidation(tempRoot: string): Promise<void> {
   );
 
   // Plan/status are read-only and deterministic.
+  const allWorktrees = [...paths.deletedWorktrees, ...paths.retainedWorktrees];
   const beforeFiles = await snapshotProject(project);
   const beforeGit = gitSnapshot(project, env);
+  const beforeWorktrees = await snapshotWorktrees(allWorktrees, env);
   const dryOne = runCliJson(project, env, ["storage", "gc", "--dry-run", "--json"]);
   const dryTwo = runCliJson(project, env, ["storage", "gc", "--dry-run", "--json"]);
   const status = runCliJson(project, env, ["storage", "status", "--json"]);
   const afterFiles = await snapshotProject(project);
   const afterGit = gitSnapshot(project, env);
-  assert.deepEqual(afterFiles, beforeFiles, "dry-run/status must not mutate project files");
+  const afterWorktrees = await snapshotWorktrees(allWorktrees, env);
+  assert.deepEqual(
+    afterFiles,
+    beforeFiles,
+    "dry-run/status must not mutate project files or contents",
+  );
+  assert.deepEqual(
+    afterWorktrees,
+    beforeWorktrees,
+    "dry-run/status must not mutate existing worktree files, git status, or HEAD",
+  );
   assert.deepEqual(afterGit, beforeGit, "dry-run/status must not mutate worktrees or branches");
   assert.equal(existsSync(stateFile), false, "dry-run/status must not write lifecycle state");
   assert.equal(existsSync(lockFile), false, "dry-run/status must not leave the lifecycle lock");

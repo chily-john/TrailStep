@@ -5,6 +5,8 @@ import {
   releaseStorageLifecycleLock,
   resolveStorageLifecyclePolicy,
   type StorageLifecycleApplyResult,
+  type StorageLifecycleCleanerRunResult,
+  type StorageLifecycleCleanerSummary,
   type StorageLifecycleEntry,
   type StorageLifecycleLockHandle,
   type StorageLifecycleState,
@@ -12,6 +14,7 @@ import {
   writeStorageLifecycleState,
 } from "@trailstep/core";
 import { loadTrailStepConfig } from "../config/config.js";
+import { createCliStorageLifecycleCleanerInvoker } from "./cleaners/cleaners.js";
 
 export type StorageLifecycleWarningWriter = (line: string) => void;
 
@@ -30,6 +33,40 @@ export interface StorageLifecycleStateInput {
   readonly lastEntry?: StorageLifecycleEntry;
   readonly lastOutcome: string;
   readonly failures: number;
+  readonly cleaners?: Readonly<Record<string, StorageLifecycleCleanerSummary>>;
+}
+
+/** Builds the bounded per-ref cleaner state map from one sweep's results. */
+export function summarizeStorageLifecycleCleaners(
+  results: readonly StorageLifecycleCleanerRunResult[] | undefined,
+  options: { readonly lastRunAt: string; readonly lastEntry?: StorageLifecycleEntry },
+): Readonly<Record<string, StorageLifecycleCleanerSummary>> | undefined {
+  if (results === undefined || results.length === 0) {
+    return undefined;
+  }
+  const summaries: Record<string, StorageLifecycleCleanerSummary> = {};
+  for (const result of results) {
+    summaries[result.ref] = {
+      outcome: result.outcome,
+      actions: result.actions.length,
+      skipped: result.skipped.length,
+      failures: result.failures.length,
+      warnings: result.warnings.length,
+      lastRunAt: options.lastRunAt,
+      ...(options.lastEntry === undefined ? {} : { lastEntry: options.lastEntry }),
+    };
+  }
+  return summaries;
+}
+
+/** Aggregate failure count across built-in actions and every cleaner result. */
+export function countStorageLifecycleFailures(
+  result: Pick<StorageLifecycleApplyResult, "failures" | "cleaners">,
+): number {
+  return (
+    result.failures.length +
+    (result.cleaners ?? []).reduce((total, cleaner) => total + cleaner.failures.length, 0)
+  );
 }
 
 /**
@@ -69,6 +106,7 @@ export async function recordStorageLifecycleOutcome(
     ...(input.lastEntry === undefined ? {} : { lastEntry: input.lastEntry }),
     lastOutcome: input.lastOutcome,
     failures: input.failures,
+    ...(input.cleaners === undefined ? {} : { cleaners: input.cleaners }),
   };
   try {
     await writeStorageLifecycleState(projectRoot, state);
@@ -162,6 +200,7 @@ export async function runStorageLifecycleIfDue(
         runsRoot: options.runsRoot ?? trailstepRunsRootPath(options.projectRoot),
         policy,
         now,
+        cleanerInvoker: createCliStorageLifecycleCleanerInvoker(),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -177,11 +216,24 @@ export async function runStorageLifecycleIfDue(
         `trailstep: automatic storage lifecycle ${failure.action} ${failure.target} failed: ${failure.message}`,
       );
     }
+    for (const cleaner of applyResult.cleaners ?? []) {
+      for (const failure of cleaner.failures) {
+        warn(
+          `trailstep: automatic storage lifecycle cleaner ${cleaner.ref} ${failure.target} failed: ${failure.message}`,
+        );
+      }
+    }
+    const failures = countStorageLifecycleFailures(applyResult);
+    const cleaners = summarizeStorageLifecycleCleaners(applyResult.cleaners, {
+      lastRunAt: now.toISOString(),
+      lastEntry: options.entry,
+    });
     const recorded = await recordStorageLifecycleOutcome(options.projectRoot, {
       lastRunAt: now.toISOString(),
       lastEntry: options.entry,
-      lastOutcome: applyResult.failures.length > 0 ? "completed-with-failures" : "applied",
-      failures: applyResult.failures.length,
+      lastOutcome: failures > 0 ? "completed-with-failures" : "applied",
+      failures,
+      ...(cleaners === undefined ? {} : { cleaners }),
     });
     if (!recorded) {
       warn("trailstep: could not record storage lifecycle state.");

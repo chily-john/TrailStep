@@ -1,10 +1,16 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { type authoring, isPlainObject } from "@trailstep/core";
+import {
+  PackageManifestError,
+  parseManifestTarget as parsePackageManifestTarget,
+  readPackageManifestTarget,
+  readPackageManifestTargets,
+  resolvePackageManifestPath,
+} from "../../project/package-manifest/package-manifest.js";
 import { isWorkflow, type PackageJson, resolvePackageEntrypoint } from "../discovery/discovery.js";
 import type { BundleWorkflowReference } from "../reference/reference.js";
 import { listDirectWorkflowExports } from "./direct-file-resolver.js";
@@ -42,22 +48,42 @@ export async function loadBundleWorkflow(
   specifier: BundleWorkflowSpecifier,
   options: LoadBundleWorkflowOptions,
 ): Promise<ResolvedBundleWorkflow> {
-  const packageJsonPath = resolvePackageJsonPath(specifier.packageName, options);
+  const packageJsonPath = resolveBundlePackageJsonPath(specifier.packageName, options);
   const packageDir = dirname(packageJsonPath);
   const packageJson = await readPackageJson(packageJsonPath, specifier.packageName);
   const workflows = readOptionalBundleWorkflowManifest(packageJson, specifier.packageName);
   if (workflows === undefined) {
     return loadPackageRootBundleWorkflow(specifier, packageJson, packageDir);
   }
-  const target = workflows[specifier.workflowName];
-
-  if (target === undefined) {
-    throw new WorkflowResolutionError(
-      `Bundle manifest workflow key not found: ${specifier.workflowName} in ${specifier.packageName}`,
-    );
+  let target: string;
+  try {
+    target = readPackageManifestTarget(packageJson, {
+      packageName: specifier.packageName,
+      section: "workflows",
+      targetName: specifier.workflowName,
+    });
+  } catch (error) {
+    if (error instanceof PackageManifestError && error.code === "manifest_target_missing") {
+      throw new WorkflowResolutionError(
+        `Bundle manifest workflow key not found: ${specifier.workflowName} in ${specifier.packageName}`,
+        { cause: error },
+      );
+    }
+    if (error instanceof PackageManifestError && error.code === "manifest_target_invalid") {
+      throw new WorkflowResolutionError(
+        `Invalid bundle manifest target for ${specifier.packageName}#${specifier.workflowName}: expected <relative-module-path>#<exportName>.`,
+        { cause: error },
+      );
+    }
+    throw wrapManifestError(error, specifier.packageName);
   }
 
-  const parsedTarget = parseManifestTarget(target, specifier.packageName, specifier.workflowName);
+  const parsedTarget = parseManifestTarget(
+    target,
+    specifier.packageName,
+    specifier.workflowName,
+    packageDir,
+  );
   const modulePath = resolve(packageDir, parsedTarget.modulePath);
   let workflowModule: Record<string, unknown>;
 
@@ -85,7 +111,7 @@ export async function hasBundleWorkflowManifest(
   options: LoadBundleWorkflowOptions,
 ): Promise<boolean> {
   try {
-    const packageJsonPath = resolvePackageJsonPath(packageName, options);
+    const packageJsonPath = resolveBundlePackageJsonPath(packageName, options);
     const packageJson = await readPackageJson(packageJsonPath, packageName);
     return readOptionalBundleWorkflowManifest(packageJson, packageName) !== undefined;
   } catch {
@@ -97,7 +123,7 @@ export async function listBundleWorkflowNames(
   packageName: string,
   options: LoadBundleWorkflowOptions,
 ): Promise<readonly string[]> {
-  const packageJsonPath = resolvePackageJsonPath(packageName, options);
+  const packageJsonPath = resolveBundlePackageJsonPath(packageName, options);
   const packageJson = await readPackageJson(packageJsonPath, packageName);
   const workflows = readOptionalBundleWorkflowManifest(packageJson, packageName);
   if (workflows !== undefined) {
@@ -121,42 +147,39 @@ export async function listBundleWorkflowNames(
   }
 }
 
-function resolvePackageJsonPath(packageName: string, options: LoadBundleWorkflowOptions): string {
-  if (isLocalPackageReference(packageName)) {
-    return resolve(options.cwd, packageName, "package.json");
-  }
-
-  const nodeModulesPackageJsonPath = resolveNodeModulesPackageJsonPath(
-    packageName,
-    options.packageRoot,
-  );
-  if (nodeModulesPackageJsonPath !== undefined && existsSync(nodeModulesPackageJsonPath)) {
-    return nodeModulesPackageJsonPath;
-  }
-
+function resolveBundlePackageJsonPath(
+  packageName: string,
+  options: LoadBundleWorkflowOptions,
+): string {
   try {
-    return createRequire(resolve(options.packageRoot, "package.json")).resolve(
-      `${packageName}/package.json`,
-    );
+    return resolvePackageManifestPath(packageName, {
+      cwd: options.cwd,
+      packageRoot: options.packageRoot,
+    });
   } catch (error) {
-    throw new WorkflowResolutionError(`Bundle package not found: ${packageName}`, { cause: error });
-  }
-}
-
-function resolveNodeModulesPackageJsonPath(packageName: string, cwd: string): string | undefined {
-  const parts = packageName.split("/");
-  if (packageName.startsWith("@")) {
-    if (parts.length !== 2 || parts.some((part) => part.length === 0)) {
-      return undefined;
+    if (error instanceof PackageManifestError) {
+      if (isLocalBundlePackageReference(packageName)) {
+        const candidate = resolve(options.cwd, packageName, "package.json");
+        throw new WorkflowResolutionError(
+          `Unable to read bundle package manifest for ${packageName}: ${candidate}`,
+          { cause: error },
+        );
+      }
+      if (error.code === "package_not_found") {
+        throw new WorkflowResolutionError(`Bundle package not found: ${packageName}`, {
+          cause: error,
+        });
+      }
+      throw new WorkflowResolutionError(
+        `Unable to read bundle package manifest for ${packageName}`,
+        { cause: error },
+      );
     }
-  } else if (parts.length !== 1 || parts[0]?.length === 0) {
-    return undefined;
+    throw error;
   }
-
-  return resolve(cwd, "node_modules", ...parts, "package.json");
 }
 
-function isLocalPackageReference(packageName: string): boolean {
+function isLocalBundlePackageReference(packageName: string): boolean {
   return (
     packageName.startsWith("./") ||
     packageName.startsWith("../") ||
@@ -381,14 +404,30 @@ function readOptionalBundleWorkflowManifest(
     );
   }
 
-  const workflows = trailstep.workflows;
-  if (!Object.values(workflows).every((target) => typeof target === "string")) {
-    throw new WorkflowResolutionError(
-      `Invalid trailstep.workflows manifest metadata in bundle package: ${packageName}`,
+  try {
+    return { ...readPackageManifestTargets(packageJson, { packageName, section: "workflows" }) };
+  } catch (error) {
+    throw wrapManifestError(error, packageName);
+  }
+}
+
+function wrapManifestError(error: unknown, packageName: string): unknown {
+  if (!(error instanceof PackageManifestError)) {
+    return error;
+  }
+  if (error.code === "manifest_missing") {
+    return new WorkflowResolutionError(
+      `Missing trailstep.workflows manifest metadata in bundle package: ${packageName}`,
+      { cause: error },
     );
   }
-
-  return workflows as Record<string, string>;
+  if (error.code === "manifest_target_invalid") {
+    return new WorkflowResolutionError(
+      `Invalid trailstep.workflows manifest metadata in bundle package: ${packageName}`,
+      { cause: error },
+    );
+  }
+  return error;
 }
 
 export interface ParsedManifestTarget {
@@ -400,20 +439,22 @@ export function parseManifestTarget(
   target: string,
   packageName: string,
   workflowName: string,
+  packageDir?: string,
 ): ParsedManifestTarget {
-  const separatorIndex = target.lastIndexOf("#");
-  if (separatorIndex <= 0 || separatorIndex === target.length - 1) {
-    throw new WorkflowResolutionError(
-      `Invalid bundle manifest target for ${packageName}#${workflowName}: expected <relative-module-path>#<exportName>.`,
-    );
+  try {
+    return parsePackageManifestTarget(target, {
+      packageName,
+      section: "workflows",
+      targetName: workflowName,
+      ...(packageDir === undefined ? {} : { packageDir }),
+    });
+  } catch (error) {
+    if (error instanceof PackageManifestError) {
+      throw new WorkflowResolutionError(
+        `Invalid bundle manifest target for ${packageName}#${workflowName}: expected <relative-module-path>#<exportName>.`,
+        { cause: error },
+      );
+    }
+    throw error;
   }
-
-  const modulePath = target.slice(0, separatorIndex);
-  if (isAbsolute(modulePath) || !modulePath.startsWith(".")) {
-    throw new WorkflowResolutionError(
-      `Invalid bundle manifest target for ${packageName}#${workflowName}: expected <relative-module-path>#<exportName>.`,
-    );
-  }
-
-  return { modulePath, exportName: target.slice(separatorIndex + 1) };
 }

@@ -1,5 +1,7 @@
-import type { Event } from "../../../contracts/events/events.types.js";
+import type { Event, LifecycleTerminalState } from "../../../contracts/events/events.types.js";
 import { isPlainObject } from "../../../json/guards/guards.js";
+
+export type { LifecycleTerminalState } from "../../../contracts/events/events.types.js";
 
 /**
  * One lifecycle-cycle rule shared by every run-state consumer.
@@ -16,8 +18,6 @@ import { isPlainObject } from "../../../json/guards/guards.js";
  */
 
 export type LifecycleReopenEventType = "workflow.resumed" | "workflow.retryStarted";
-
-export type LifecycleTerminalState = "completed" | "failed" | "cancelled";
 
 export interface LifecycleTerminal {
   readonly state: LifecycleTerminalState;

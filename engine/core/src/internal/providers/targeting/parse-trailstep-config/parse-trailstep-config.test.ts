@@ -2,6 +2,20 @@ import { describe, expect, it } from "vitest";
 import { TrailStepFailureError } from "../../../../contracts/failures/failures.js";
 import { parseTrailStepConfig } from "./parse-trailstep-config.js";
 
+function storageDiagnostics(storage: unknown): readonly string[] {
+  try {
+    parseTrailStepConfig({ version: 1, customProviders: {}, agents: {}, storage });
+  } catch (error) {
+    if (!(error instanceof TrailStepFailureError)) {
+      throw error;
+    }
+    expect(error.failure.code).toBe("validation_failed");
+    const details = error.failure.details as { readonly diagnostics?: readonly string[] };
+    return details.diagnostics ?? [];
+  }
+  throw new Error("Expected parseTrailStepConfig to reject invalid storage lifecycle config.");
+}
+
 describe("parseTrailStepConfig", () => {
   it("parses top-level provider registrations and validates agent targets against providers", () => {
     const parsed = parseTrailStepConfig({
@@ -457,6 +471,130 @@ describe("parseTrailStepConfig", () => {
       tmp: { archiveAfter: false, deleteAfter: "4d" },
       throttle: false,
     });
+  });
+
+  it("parses explicit storage lifecycle cleaners and omits the field when absent", () => {
+    const parsed = parseTrailStepConfig({
+      version: 1,
+      customProviders: {},
+      agents: {},
+      storage: {
+        lifecycle: {
+          cleaners: [
+            { ref: "@mountain/flows#worktrees" },
+            {
+              ref: "./local-cleaner.js#clean",
+              options: { mode: "safe", depth: 2, nested: { flags: [true, null] } },
+              timeoutMs: 600_000,
+            },
+          ],
+        },
+      },
+    });
+
+    expect(parsed.storage?.lifecycle).toEqual({
+      cleaners: [
+        { ref: "@mountain/flows#worktrees" },
+        {
+          ref: "./local-cleaner.js#clean",
+          options: { mode: "safe", depth: 2, nested: { flags: [true, null] } },
+          timeoutMs: 600_000,
+        },
+      ],
+    });
+
+    const withoutCleaners = parseTrailStepConfig({
+      version: 1,
+      customProviders: {},
+      agents: {},
+      storage: { lifecycle: { enabled: true } },
+    });
+    expect(withoutCleaners.storage?.lifecycle).toEqual({ enabled: true });
+    expect(withoutCleaners.storage?.lifecycle).not.toHaveProperty("cleaners");
+  });
+
+  it("rejects unknown storage lifecycle cleaner keys with path-specific diagnostics", () => {
+    expect(
+      storageDiagnostics({
+        lifecycle: {
+          cleaners: [
+            {
+              ref: "@mountain/flows#worktrees",
+              argv: ["rm"],
+              command: "rm",
+              schedule: "daily",
+              runOn: ["run"],
+              enabled: true,
+            },
+          ],
+        },
+      }),
+    ).toEqual([
+      "storage.lifecycle.cleaners.0.argv is not a supported cleaner field; supported fields are ref, options, timeoutMs.",
+      "storage.lifecycle.cleaners.0.command is not a supported cleaner field; supported fields are ref, options, timeoutMs.",
+      "storage.lifecycle.cleaners.0.schedule is not a supported cleaner field; supported fields are ref, options, timeoutMs.",
+      "storage.lifecycle.cleaners.0.runOn is not a supported cleaner field; supported fields are ref, options, timeoutMs.",
+      "storage.lifecycle.cleaners.0.enabled is not a supported cleaner field; supported fields are ref, options, timeoutMs.",
+    ]);
+  });
+
+  it("rejects malformed storage lifecycle cleaners, duplicate refs and invalid bounds", () => {
+    expect(storageDiagnostics({ lifecycle: { cleaners: "@mountain/flows#worktrees" } })).toEqual([
+      "storage.lifecycle.cleaners must be an array when present.",
+    ]);
+    expect(storageDiagnostics({ lifecycle: { cleaners: [17] } })).toEqual([
+      "storage.lifecycle.cleaners.0 must be a plain object.",
+    ]);
+    expect(storageDiagnostics({ lifecycle: { cleaners: [{}] } })).toEqual([
+      "storage.lifecycle.cleaners.0.ref is required.",
+    ]);
+    expect(
+      storageDiagnostics({
+        lifecycle: { cleaners: [{ ref: "node_modules/pkg#clean" }] },
+      }),
+    ).toEqual([
+      "storage.lifecycle.cleaners.0.ref is invalid: cleaner ref must not contain a node_modules segment.",
+    ]);
+    expect(
+      storageDiagnostics({
+        lifecycle: {
+          cleaners: [
+            { ref: "@mountain/flows#worktrees" },
+            { ref: "@mountain/flows#worktrees", timeoutMs: 1000 },
+          ],
+        },
+      }),
+    ).toEqual([
+      'storage.lifecycle.cleaners.1.ref duplicates ref "@mountain/flows#worktrees" declared at storage.lifecycle.cleaners.0.ref.',
+    ]);
+    for (const timeoutMs of [0, -1, 1.5, 600_001, "1000"]) {
+      expect(
+        storageDiagnostics({
+          lifecycle: { cleaners: [{ ref: "./local.js#clean", timeoutMs }] },
+        }),
+      ).toEqual([
+        "storage.lifecycle.cleaners.0.timeoutMs must be a positive integer at most 600000.",
+      ]);
+    }
+    expect(
+      storageDiagnostics({
+        lifecycle: { cleaners: [{ ref: "./local.js#clean", options: [] }] },
+      }),
+    ).toEqual(["storage.lifecycle.cleaners.0.options must be a plain JSON object when present."]);
+    expect(
+      storageDiagnostics({
+        lifecycle: {
+          cleaners: [{ ref: "./local.js#clean", options: { bad: undefined } }],
+        },
+      }),
+    ).toEqual(["storage.lifecycle.cleaners.0.options.bad must be a plain JSON value."]);
+    expect(
+      storageDiagnostics({
+        lifecycle: {
+          cleaners: [{ ref: "./local.js#clean", options: { n: Number.NaN } }],
+        },
+      }),
+    ).toEqual(["storage.lifecycle.cleaners.0.options.n must be a finite JSON number."]);
   });
 
   it("reports storage lifecycle parsing diagnostics", () => {

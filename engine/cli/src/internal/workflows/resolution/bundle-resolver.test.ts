@@ -47,6 +47,85 @@ describe("loadBundleWorkflow", () => {
     expect(() => parseManifestTarget("./flows/review.mjs", "@acme/workflows", "review")).toThrow(
       /<relative-module-path>#<exportName>/i,
     );
+    for (const invalidTarget of [
+      "/tmp/review.mjs#reviewWorkflow",
+      "./node_modules/pkg/review.mjs#reviewWorkflow",
+      "./review.mjs#one#two",
+      "../outside.mjs#reviewWorkflow",
+    ]) {
+      expect(() => parseManifestTarget(invalidTarget, "@acme/workflows", "review")).toThrow(
+        /Invalid bundle manifest target/i,
+      );
+    }
+  });
+
+  it("preserves bundle resolution error wording across delegated package-manifest failures", async ({
+    task,
+  }) => {
+    const cwd = join(TEST_ROOT, `${task.id}-wording`);
+    await mkdir(cwd, { recursive: true });
+
+    const badContainer = join(cwd, "bad-container");
+    await mkdir(badContainer, { recursive: true });
+    await writeJson(join(badContainer, "package.json"), {
+      name: "bad-container",
+      type: "module",
+      trailstep: "not-an-object",
+    });
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "./bad-container", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
+    ).rejects.toThrow(
+      /Missing trailstep\.workflows manifest metadata in bundle package: \.\/bad-container/,
+    );
+
+    const emptyTarget = join(cwd, "empty-target");
+    await mkdir(emptyTarget, { recursive: true });
+    await writeJson(join(emptyTarget, "package.json"), {
+      name: "empty-target",
+      type: "module",
+      trailstep: { workflows: { review: "" } },
+    });
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "./empty-target", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
+    ).rejects.toThrow(
+      /Invalid bundle manifest target for \.\/empty-target#review: expected <relative-module-path>#<exportName>/,
+    );
+
+    const missingManifest = join(cwd, "missing-manifest");
+    await mkdir(missingManifest, { recursive: true });
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "./missing-manifest", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
+    ).rejects.toThrow(
+      /Unable to read bundle package manifest for \.\/missing-manifest: .*package\.json/,
+    );
+  });
+
+  it("rejects an escaped manifest target when loading the package", async ({ task }) => {
+    const cwd = join(TEST_ROOT, task.id);
+    const packageDir = join(cwd, "local-workflows");
+    await mkdir(packageDir, { recursive: true });
+    await writeJson(join(cwd, "package.json"), { name: "consumer" });
+    await writeJson(join(packageDir, "package.json"), {
+      name: "local-workflows",
+      type: "module",
+      trailstep: { workflows: { review: "../outside.mjs#reviewWorkflow" } },
+    });
+
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "./local-workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
+    ).rejects.toThrow(/Invalid bundle manifest target/i);
   });
 
   it("resolves a scoped package manifest workflow to the named export", async ({ task }) => {

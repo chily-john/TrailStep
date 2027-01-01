@@ -1,3 +1,12 @@
+import type { TrailStepStorageLifecycleCleanerConfig } from "../../../../contracts/agents/agents.types.js";
+import type {
+  StorageCleanerAction,
+  StorageCleanerBaseRequest,
+  StorageCleanerFailure,
+  StorageCleanerMode,
+  StorageCleanerSkip,
+} from "../../../../contracts/trailstep/trailstep.js";
+
 /**
  * Storage lifecycle action and result contracts shared by the core planner,
  * apply path, status projection and CLI renderer.
@@ -51,4 +60,47 @@ export interface StorageLifecycleApplyResult {
   readonly failures: readonly StorageLifecycleFailure[];
   /** Non-fatal scan/planning warnings. */
   readonly warnings: readonly string[];
+  /** Configured cleaner results in declaration order; omitted when none are configured. */
+  readonly cleaners?: readonly StorageLifecycleCleanerRunResult[];
 }
+
+export const STORAGE_LIFECYCLE_CLEANER_OUTCOMES = [
+  "ok",
+  "timed-out",
+  "aborted",
+  "runtime-error",
+  "resolution-error",
+  "invalid-report",
+  "skipped-disabled",
+] as const;
+
+export type StorageLifecycleCleanerOutcome = (typeof STORAGE_LIFECYCLE_CLEANER_OUTCOMES)[number];
+
+/** One configured cleaner resolved from policy, with its effective options and timeout. */
+export type ResolvedStorageCleanerEntry = Required<TrailStepStorageLifecycleCleanerConfig>;
+
+/**
+ * One sweep's cleaner invocation: the resolved cleaners in declaration order
+ * plus the base request (inventory and sweep paths) built once by core.
+ */
+export interface StorageLifecycleCleanerInvocation {
+  readonly cleaners: readonly ResolvedStorageCleanerEntry[];
+  readonly request: StorageCleanerBaseRequest;
+}
+
+export interface StorageLifecycleCleanerRunResult {
+  readonly ref: string;
+  readonly outcome: StorageLifecycleCleanerOutcome;
+  readonly mode: StorageCleanerMode;
+  readonly actions: readonly StorageCleanerAction[];
+  readonly skipped: readonly StorageCleanerSkip[];
+  readonly failures: readonly StorageCleanerFailure[];
+  readonly warnings: readonly string[];
+  readonly summary?: string;
+}
+
+export type StorageLifecycleCleanerInvoker = (
+  invocation: StorageLifecycleCleanerInvocation,
+) =>
+  | Promise<readonly StorageLifecycleCleanerRunResult[]>
+  | readonly StorageLifecycleCleanerRunResult[];

@@ -113,6 +113,18 @@ export type StepWaitContext<
   TInput extends PlainObject = PlainObject,
   TOutput extends PlainObject = PlainObject,
 > = authoring.StepWaitContext<TInput, TOutput>;
+export type StorageCleaner = authoring.StorageCleaner;
+export type StorageCleanerAction = authoring.StorageCleanerAction;
+export type StorageCleanerBaseRequest = authoring.StorageCleanerBaseRequest;
+export type StorageCleanerEligibilityCode = authoring.StorageCleanerEligibilityCode;
+export type StorageCleanerFailure = authoring.StorageCleanerFailure;
+export type StorageCleanerMode = authoring.StorageCleanerMode;
+export type StorageCleanerReport = authoring.StorageCleanerReport;
+export type StorageCleanerRequest = authoring.StorageCleanerRequest;
+export type StorageCleanerRunEligibility = authoring.StorageCleanerRunEligibility;
+export type StorageCleanerRunEntry = authoring.StorageCleanerRunEntry;
+export type StorageCleanerRunInventory = authoring.StorageCleanerRunInventory;
+export type StorageCleanerSkip = authoring.StorageCleanerSkip;
 export type SubPromptFactory<
   TInput extends PlainObject = PlainObject,
   TOutput extends PlainObject = PlainObject,

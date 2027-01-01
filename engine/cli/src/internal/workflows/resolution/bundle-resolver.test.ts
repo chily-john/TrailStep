@@ -47,6 +47,35 @@ describe("loadBundleWorkflow", () => {
     expect(() => parseManifestTarget("./flows/review.mjs", "@acme/workflows", "review")).toThrow(
       /<relative-module-path>#<exportName>/i,
     );
+    for (const invalidTarget of [
+      "/tmp/review.mjs#reviewWorkflow",
+      "./node_modules/pkg/review.mjs#reviewWorkflow",
+      "./review.mjs#one#two",
+      "../outside.mjs#reviewWorkflow",
+    ]) {
+      expect(() => parseManifestTarget(invalidTarget, "@acme/workflows", "review")).toThrow(
+        /Invalid bundle manifest target/i,
+      );
+    }
+  });
+
+  it("rejects an escaped manifest target when loading the package", async ({ task }) => {
+    const cwd = join(TEST_ROOT, task.id);
+    const packageDir = join(cwd, "local-workflows");
+    await mkdir(packageDir, { recursive: true });
+    await writeJson(join(cwd, "package.json"), { name: "consumer" });
+    await writeJson(join(packageDir, "package.json"), {
+      name: "local-workflows",
+      type: "module",
+      trailstep: { workflows: { review: "../outside.mjs#reviewWorkflow" } },
+    });
+
+    await expect(
+      loadBundleWorkflow(
+        { packageName: "./local-workflows", workflowName: "review" },
+        { cwd, packageRoot: cwd },
+      ),
+    ).rejects.toThrow(/Invalid bundle manifest target/i);
   });
 
   it("resolves a scoped package manifest workflow to the named export", async ({ task }) => {

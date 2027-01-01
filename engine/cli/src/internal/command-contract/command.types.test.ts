@@ -164,6 +164,8 @@ describe("usageText", () => {
       expect(usageText).toContain(`trailstep storage ${subcommand}`);
     }
     expect(usageText).toContain("trailstep storage gc [--dry-run]");
+    expect(usageText).toContain("trailstep storage status [--json]");
+    expect(usageText).toContain("trailstep storage gc [--dry-run] [--json]");
     expect(usageText).toContain("storage.lifecycle");
     expect(usageText).toContain('archiveAfter: "7d"');
     expect(usageText).not.toContain("compressAfter");

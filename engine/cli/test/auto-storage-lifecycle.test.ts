@@ -261,4 +261,73 @@ describe("automatic storage lifecycle command entrypoints", () => {
     expect(humanResult.code).toBe(0);
     expect(humanResult.errors.join("\n")).toContain("tmp-archive bad-entry failed");
   });
+
+  it("runs configured cleaners on automatic triggers and keeps machine JSON stderr quiet", async ({
+    task,
+  }) => {
+    const cleanerRef = "./fixtures/warn.mjs#clean";
+    const cleanerSource =
+      'export function clean() { return { schemaVersion: 1, actions: [], skipped: [], failures: [{ target: "item", message: "cleaner failed" }], warnings: ["cleaner warning"] }; }\n';
+    const lifecycle = {
+      enabled: true,
+      archiveAfter: false,
+      deleteAfter: false,
+      throttle: false,
+      cleaners: [{ ref: cleanerRef }],
+    };
+
+    const machineCwd = await createProject(`${task.id}-cleaner-machine`);
+    const machineWorkflow = await writeWorkflow(machineCwd);
+    await writeJson(join(machineCwd, ".trailstep", "config.json"), {
+      storage: { lifecycle },
+    });
+    await mkdir(join(machineCwd, "fixtures"), { recursive: true });
+    await writeFile(join(machineCwd, "fixtures", "warn.mjs"), cleanerSource, "utf8");
+    const machine = await runCli(machineCwd, [
+      machineWorkflow,
+      "cleaner-machine-run",
+      "--input",
+      '{"ok":true}',
+      "--json",
+    ]);
+    expect(machine.code).toBe(0);
+    expect(machine.errors).toEqual([]);
+    expect(machine.lines).toHaveLength(1);
+    expect(JSON.parse(machine.lines[0] as string)).toMatchObject({
+      runId: "cleaner-machine-run",
+      status: "started",
+    });
+    await expect(readStorageLifecycleState(machineCwd)).resolves.toMatchObject({
+      lastOutcome: "completed-with-failures",
+      failures: 1,
+      cleaners: {
+        [cleanerRef]: {
+          outcome: "ok",
+          actions: 0,
+          skipped: 0,
+          failures: 1,
+          warnings: 1,
+        },
+      },
+    });
+
+    const humanCwd = await createProject(`${task.id}-cleaner-human`);
+    const humanWorkflow = await writeWorkflow(humanCwd);
+    await writeJson(join(humanCwd, ".trailstep", "config.json"), {
+      storage: { lifecycle },
+    });
+    await mkdir(join(humanCwd, "fixtures"), { recursive: true });
+    await writeFile(join(humanCwd, "fixtures", "warn.mjs"), cleanerSource, "utf8");
+    const human = await runCli(humanCwd, [
+      humanWorkflow,
+      "cleaner-human-run",
+      "--input",
+      '{"ok":true}',
+    ]);
+    expect(human.code).toBe(0);
+    expect(human.errors.join("\n")).toContain("cleaner warning");
+    expect(human.errors.join("\n")).toContain(
+      `automatic storage lifecycle cleaner ${cleanerRef} item failed: cleaner failed`,
+    );
+  });
 });

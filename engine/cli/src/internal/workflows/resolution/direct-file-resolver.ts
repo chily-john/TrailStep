@@ -5,6 +5,10 @@ import { type authoring, isPlainObject, resolveDirectWorkflowSourcePath } from "
 import { tsImport } from "tsx/esm/api";
 
 import { CliUsageError } from "../../command-contract/command-contract.js";
+import {
+  PackageManifestError,
+  parseDirectModuleRef,
+} from "../../project/package-manifest/package-manifest.js";
 import { isWorkflow } from "../discovery/discovery.js";
 import { WorkflowResolutionError } from "./resolution-error.js";
 
@@ -84,7 +88,16 @@ async function resolveDirectWorkflowSourceRef(
   rawRef: string,
   options: LoadDirectWorkflowFileOptions,
 ): Promise<DirectWorkflowSourceRef> {
-  const { pathRef, exportName } = splitExportName(rawRef);
+  let parsedRef: ReturnType<typeof parseDirectModuleRef>;
+  try {
+    parsedRef = parseDirectModuleRef(rawRef);
+  } catch (error) {
+    if (error instanceof PackageManifestError) {
+      throw new CliUsageError(error.message);
+    }
+    throw error;
+  }
+  const { moduleRef: pathRef, exportName } = parsedRef;
   const basePath = isAbsolute(pathRef) ? resolve(pathRef) : resolve(options.cwd, pathRef);
   const resolvedSource = resolveDirectWorkflowSourcePath(basePath);
 
@@ -118,18 +131,6 @@ async function importDirectWorkflowModule(path: string): Promise<Record<string, 
       cause: error,
     });
   }
-}
-
-function splitExportName(rawRef: string): {
-  readonly pathRef: string;
-  readonly exportName?: string;
-} {
-  const hashIndex = rawRef.lastIndexOf("#");
-  if (hashIndex === -1) {
-    return { pathRef: rawRef };
-  }
-
-  return { pathRef: rawRef.slice(0, hashIndex), exportName: rawRef.slice(hashIndex + 1) };
 }
 
 function isTypeScriptSourcePath(path: string): boolean {

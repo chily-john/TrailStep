@@ -124,6 +124,7 @@ async function runWorkflowBody<TInput extends PlainObject, TOutput extends Plain
     continue: options.continue,
     previousEvents: session.events,
     runId: session.runId,
+    runName: session.runName,
     runDir: session.runDir,
     emit: session.emit,
     runContext: session.runContext,

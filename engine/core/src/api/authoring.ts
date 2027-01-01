@@ -13,6 +13,20 @@ export type {
   ManagedProcessHandle,
   ManagedProcessOutput,
 } from "../contracts/process/process.types.js";
+export type {
+  StorageCleaner,
+  StorageCleanerAction,
+  StorageCleanerBaseRequest,
+  StorageCleanerEligibilityCode,
+  StorageCleanerFailure,
+  StorageCleanerMode,
+  StorageCleanerReport,
+  StorageCleanerRequest,
+  StorageCleanerRunEligibility,
+  StorageCleanerRunEntry,
+  StorageCleanerRunInventory,
+  StorageCleanerSkip,
+} from "../contracts/trailstep/trailstep.js";
 export type { JsonSchemaObject } from "../internal/authoring/authoring.js";
 export {
   absoluteDone,

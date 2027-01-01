@@ -3,6 +3,7 @@ import { parseAgentsCommandArgs } from "../src/internal/commands/integrations/ag
 import { mcpCommand } from "../src/internal/commands/integrations/mcp/command.js";
 import { parseProvidersCommandArgs } from "../src/internal/commands/integrations/providers/dispatch/dispatch.js";
 import { initCommand } from "../src/internal/commands/project-maintenance/init/init-command.js";
+import { storageCommand } from "../src/internal/commands/project-maintenance/storage/storage.js";
 import { parseAddCommandArgs } from "../src/internal/commands/workflow-library/add/dispatch/dispatch.js";
 import { removeCommand } from "../src/internal/commands/workflow-library/remove/remove-command.js";
 
@@ -170,6 +171,49 @@ describe("command flag parsing parity", () => {
       expect(() => parseProvidersCommandArgs(["providers", "list", "--scope"])).toThrow(
         "Missing value for --scope.",
       );
+    });
+  });
+
+  describe("trailstep storage", () => {
+    it("parses gc and status flags in either order", () => {
+      expect(storageCommand.parseArgs(["storage", "gc", "--dry-run", "--json"])).toEqual({
+        subcommand: "gc",
+        dryRun: true,
+        json: true,
+      });
+      expect(storageCommand.parseArgs(["storage", "gc", "--json", "--dry-run"])).toEqual({
+        subcommand: "gc",
+        dryRun: true,
+        json: true,
+      });
+      expect(storageCommand.parseArgs(["storage", "gc", "--json"])).toEqual({
+        subcommand: "gc",
+        dryRun: false,
+        json: true,
+      });
+      expect(storageCommand.parseArgs(["storage", "status", "--json"])).toEqual({
+        subcommand: "status",
+        json: true,
+      });
+      expect(storageCommand.parseArgs(["storage", "status"])).toEqual({
+        subcommand: "status",
+        json: false,
+      });
+      expect(storageCommand.parseArgs(["storage", "restore", "run-1"])).toEqual({
+        subcommand: "restore",
+        runId: "run-1",
+      });
+    });
+
+    it("rejects unsupported --json combinations and unknown options", () => {
+      for (const argv of [
+        ["storage", "restore", "--json"],
+        ["storage", "status", "--bogus"],
+        ["storage", "status", "--json", "--json"],
+        ["storage", "gc", "--bogus"],
+      ]) {
+        expect(() => storageCommand.parseArgs(argv)).toThrow();
+      }
     });
   });
 

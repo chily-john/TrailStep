@@ -14,11 +14,33 @@ export {
   parseAgentSessionRecordText,
   serializeAgentSessionRecord,
 } from "./session-record.js";
+export type {
+  RunLockOwnerState,
+  StorageCleaner,
+  StorageCleanerAction,
+  StorageCleanerBaseRequest,
+  StorageCleanerEligibilityCode,
+  StorageCleanerFailure,
+  StorageCleanerMode,
+  StorageCleanerReport,
+  StorageCleanerRequest,
+  StorageCleanerRunEligibility,
+  StorageCleanerRunEntry,
+  StorageCleanerRunInventory,
+  StorageCleanerSkip,
+  StorageEligibilityCode,
+  StorageEventReadStatus,
+  StorageLockObservation,
+  StorageTrackObservation,
+} from "./storage/storage.js";
 export {
   AGENT_SESSION_LAUNCH_PROMPT_FILE_NAME,
   AGENT_SESSION_RECORD_FILE_NAME,
   isTrailstepRegisteredTopLevelEntry,
+  parseStorageCleanerRef,
+  parseStorageCleanerReport,
   RUNS_ARCHIVE_DIR_NAME,
+  STORAGE_CLEANER_PROTOCOL_VERSION,
   TRAILSTEP_CONFIG_FILE_NAME,
   TRAILSTEP_DIR_NAME,
   TRAILSTEP_GITIGNORE_FILE_NAME,
@@ -52,7 +74,7 @@ export {
   trailstepTmpReclaimedDir,
   withTrailstepScratchInstruction,
   withTrailstepTmpDirEnv,
-} from "./storage-layout.js";
+} from "./storage/storage.js";
 export type { WatchCursorParseResult, WatchCursorRecord } from "./watch-cursor.js";
 export {
   parseWatchCursorRecord,

@@ -1,3 +1,4 @@
+import type { WorkflowStartedPayload } from "../../../../contracts/events/events.types.js";
 import type { Schema } from "../../../../contracts/shapes/shapes.types.js";
 import type { PlainObject } from "../../../../json/json.js";
 import { normalizeShape } from "../../../authoring/shape/shape.js";
@@ -153,8 +154,9 @@ async function prepareStart<TInput extends PlainObject, TOutput extends PlainObj
         type: "workflow.started",
         payload: {
           input: workflowInput,
+          ...(options.runName === undefined ? {} : { runName: options.runName }),
           ...(provenance === undefined ? {} : { provenance }),
-        },
+        } satisfies WorkflowStartedPayload,
       }),
     );
   }

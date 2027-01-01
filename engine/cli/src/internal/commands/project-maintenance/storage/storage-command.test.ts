@@ -678,6 +678,238 @@ describe("explicit storage gc lock contention", () => {
   });
 });
 
+describe("storage command configured cleaners", () => {
+  const cleanerRef = "./fixtures/cleaner.mjs#clean";
+
+  async function writeCleanerFixture(cwd: string): Promise<void> {
+    const fixtureDir = join(cwd, "fixtures");
+    await mkdir(fixtureDir, { recursive: true });
+    await writeFile(
+      join(fixtureDir, "cleaner.mjs"),
+      `export function clean(request) {
+        if (request.options.failOnApply === true && request.mode === "apply") {
+          return {
+            schemaVersion: 1,
+            actions: [],
+            skipped: [],
+            failures: [{ target: "item-1", message: "apply failed" }],
+            warnings: [],
+          };
+        }
+        return {
+          schemaVersion: 1,
+          actions: [{ kind: "worktree-remove", target: "rel-target", reason: "stale" }],
+          skipped: [{ target: "kept", reason: "pinned" }],
+          failures: [],
+          warnings: [],
+          summary: "cleaner " + request.mode,
+        };
+      }\n`,
+      "utf8",
+    );
+  }
+
+  it("renders configured cleaner status, plan actions, [ref] summary and apply failure state", async ({
+    task,
+  }) => {
+    const cwd = await setupStorageProject(task, "configured-cleaner-rendering");
+    await writeCleanerFixture(cwd);
+    await writeLifecycleConfig(cwd, {
+      enabled: true,
+      archiveAfter: false,
+      deleteAfter: false,
+      cleaners: [{ ref: cleanerRef, options: { failOnApply: true } }],
+    });
+
+    const status = await runStorage(cwd, ["storage", "status"]);
+    expect(status.exitCode).toBe(0);
+    expect(status.lines).toContain(
+      `[${cleanerRef}] ok: 1 actions, 1 skipped, 0 failures (cleaner plan)`,
+    );
+
+    const dryRun = await runStorage(cwd, ["storage", "gc", "--dry-run"]);
+    expect(dryRun.exitCode).toBe(0);
+    expect(dryRun.lines).toContain(
+      `[${cleanerRef}] ok: 1 actions, 1 skipped, 0 failures (cleaner plan)`,
+    );
+    expect(dryRun.lines).toContain(
+      `Would apply [${cleanerRef}]: worktree-remove rel-target (stale)`,
+    );
+    expect(dryRun.lines).toContain(`[${cleanerRef}] Skipped: kept (pinned)`);
+    await expect(readStorageLifecycleState(cwd)).resolves.toBeUndefined();
+
+    const apply = await runStorage(cwd, ["storage", "gc"]);
+    expect(apply.exitCode).toBe(0);
+    expect(apply.lines).toContain(`[${cleanerRef}] ok: 0 actions, 0 skipped, 1 failures`);
+    expect(apply.errors).toContain(`Failed: [${cleanerRef}] item-1: apply failed`);
+    await expect(readStorageLifecycleState(cwd)).resolves.toMatchObject({
+      schemaVersion: 1,
+      lastOutcome: "explicit-gc-with-failures",
+      failures: 1,
+      cleaners: {
+        [cleanerRef]: {
+          outcome: "ok",
+          actions: 0,
+          skipped: 0,
+          failures: 1,
+          warnings: 0,
+        },
+      },
+    });
+  });
+
+  it("emits one machine JSON payload for status, dry-run and apply with quiet stderr", async ({
+    task,
+  }) => {
+    const cwd = await setupStorageProject(task, "configured-cleaner-json");
+    await writeCleanerFixture(cwd);
+    await writeLifecycleConfig(cwd, {
+      enabled: true,
+      archiveAfter: false,
+      deleteAfter: false,
+      cleaners: [{ ref: cleanerRef }],
+    });
+
+    const status = await runStorage(cwd, ["storage", "status", "--json"]);
+    expect(status.exitCode).toBe(0);
+    expect(status.errors).toEqual([]);
+    expect(status.lines).toHaveLength(1);
+    expect(JSON.parse(status.lines[0] as string)).toMatchObject({
+      schemaVersion: 1,
+      enabled: true,
+      hotRuns: 0,
+      archivedRuns: 0,
+      pendingActions: 0,
+      cleaners: [
+        {
+          ref: cleanerRef,
+          outcome: "ok",
+          mode: "plan",
+          actions: [{ kind: "worktree-remove", target: "rel-target", reason: "stale" }],
+          skipped: [{ target: "kept", reason: "pinned" }],
+          failures: [],
+          warnings: [],
+          summary: "cleaner plan",
+        },
+      ],
+    });
+
+    for (const argv of [
+      ["storage", "gc", "--dry-run", "--json"],
+      ["storage", "gc", "--json", "--dry-run"],
+    ]) {
+      const dryRun = await runStorage(cwd, argv);
+      expect(dryRun.exitCode).toBe(0);
+      expect(dryRun.errors).toEqual([]);
+      expect(dryRun.lines).toHaveLength(1);
+      expect(JSON.parse(dryRun.lines[0] as string)).toMatchObject({
+        schemaVersion: 1,
+        dryRun: true,
+        planned: [],
+        applied: [],
+        failures: [],
+        cleaners: [
+          {
+            ref: cleanerRef,
+            outcome: "ok",
+            mode: "plan",
+            summary: "cleaner plan",
+          },
+        ],
+      });
+    }
+    await expect(readStorageLifecycleState(cwd)).resolves.toBeUndefined();
+
+    const apply = await runStorage(cwd, ["storage", "gc", "--json"]);
+    expect(apply.exitCode).toBe(0);
+    expect(apply.errors).toEqual([]);
+    expect(apply.lines).toHaveLength(1);
+    expect(JSON.parse(apply.lines[0] as string)).toMatchObject({
+      schemaVersion: 1,
+      dryRun: false,
+      planned: [],
+      applied: [],
+      failures: [],
+      cleaners: [
+        {
+          ref: cleanerRef,
+          outcome: "ok",
+          mode: "apply",
+          summary: "cleaner apply",
+        },
+      ],
+    });
+    await expect(readStorageLifecycleState(cwd)).resolves.toMatchObject({
+      lastOutcome: "explicit-gc",
+      failures: 0,
+      cleaners: {
+        [cleanerRef]: {
+          outcome: "ok",
+          actions: 1,
+          skipped: 1,
+          failures: 0,
+          warnings: 0,
+        },
+      },
+    });
+  });
+
+  it("emits one machine JSON payload on lock contention with quiet stderr", async ({ task }) => {
+    const cwd = await setupStorageProject(task, "machine-gc-lock-contended");
+    await writeLifecycleConfig(cwd, { enabled: true, archiveAfter: "1d", deleteAfter: false });
+    await writeTerminalRun(
+      join(cwd, "runs"),
+      "locked-run",
+      new Date(Date.now() - 2 * DAY_MS).toISOString(),
+    );
+    await expect(
+      writeStorageLifecycleLock(cwd, {
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        nonce: "held-machine-gc",
+      }),
+    ).resolves.toBe(true);
+
+    const result = await runStorage(cwd, ["storage", "gc", "--json"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.errors).toEqual([]);
+    expect(result.lines).toHaveLength(1);
+    expect(JSON.parse(result.lines[0] as string)).toEqual({
+      schemaVersion: 1,
+      dryRun: false,
+      skipped: "locked",
+      planned: [],
+      applied: [],
+      failures: [],
+      warnings: [],
+      cleaners: [],
+    });
+    await expect(readStorageLifecycleState(cwd)).resolves.toBeUndefined();
+  });
+
+  it("rejects unsupported storage --json combinations as machine usage errors", async ({
+    task,
+  }) => {
+    const cwd = await setupStorageProject(task, "machine-gc-flag-errors");
+
+    for (const argv of [
+      ["storage", "restore", "--json"],
+      ["storage", "status", "--bogus", "--json"],
+      ["storage", "gc", "--json", "--bogus"],
+      ["storage", "--json"],
+    ]) {
+      const result = await runStorage(cwd, argv);
+      expect(result.exitCode).toBe(1);
+      expect(result.lines).toEqual([]);
+      expect(result.errors).toHaveLength(1);
+      expect(JSON.parse(result.errors[0] as string)).toMatchObject({
+        error: { code: "usage_error" },
+      });
+    }
+  });
+});
+
 async function setupStorageProject(
   task: { readonly id: string },
   variant: string,

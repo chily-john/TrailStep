@@ -5,9 +5,14 @@ export type {
   PruneGeneratedMcpToolJsonFailure,
   PruneGeneratedMcpToolJsonOptions,
   PruneGeneratedMcpToolJsonResult,
+  ResolvedStorageCleanerEntry,
   StorageLifecycleAction,
   StorageLifecycleActionKind,
   StorageLifecycleApplyResult,
+  StorageLifecycleCleanerInvocation,
+  StorageLifecycleCleanerInvoker,
+  StorageLifecycleCleanerOutcome,
+  StorageLifecycleCleanerRunResult,
   StorageLifecycleFailure,
   StorageLifecyclePlanResult,
 } from "./cleanup/cleanup.js";
@@ -31,6 +36,7 @@ export {
 } from "./policy.js";
 export type {
   AcquireStorageLifecycleLockOptions,
+  StorageLifecycleCleanerSummary,
   StorageLifecycleEntry,
   StorageLifecycleLockHandle,
   StorageLifecycleLockOwner,

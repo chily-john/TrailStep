@@ -356,19 +356,19 @@ describe("real registry", () => {
       layer: "products",
       gate: "block",
       files: {
-        total: 346,
-        production: 236,
-        tests: 110,
+        total: 350,
+        production: 239,
+        tests: 111,
         components: 0,
       },
       edges: {
-        total: 1042,
+        total: 1052,
         production: {
-          total: 770,
-          value: 567,
-          type: 203,
+          total: 777,
+          value: 572,
+          type: 205,
         },
-        test: 272,
+        test: 275,
         component: {
           total: 0,
           value: 0,
@@ -446,19 +446,19 @@ describe("real registry", () => {
       layer: "transport",
       gate: "block",
       files: {
-        total: 23,
+        total: 24,
         production: 10,
-        tests: 13,
+        tests: 14,
         components: 0,
       },
       edges: {
-        total: 47,
+        total: 50,
         production: {
           total: 27,
           value: 24,
           type: 3,
         },
-        test: 20,
+        test: 23,
         component: {
           total: 0,
           value: 0,
@@ -857,16 +857,24 @@ describe("real registry", () => {
     // Feedback-loops coherence Slice 3 changes only repo-local scripts/
     // (smoke-surface/sandbox real-surface fixtures and managed cleanup), which
     // are outside the analyzed tree: files/edges stay 1364 / 4233.
+    // The fleet-view merge adds CLI `ps` (ps-command/ps-fleet/ps production
+    // files plus ps-command.test.ts) and MCP `trst_list_runs` tests: cli files
+    // 346 -> 350 (production 236 -> 239, tests 110 -> 111) and edges 1042 ->
+    // 1052 (production 770 -> 777: value 567 -> 572, type 203 -> 205; test
+    // 272 -> 275); mcp files 23 -> 24 (tests 13 -> 14) and edges 47 -> 50
+    // (test 20 -> 23). Aggregate files 1364 -> 1369 (production 912 -> 915,
+    // tests 451 -> 453) and edges 4233 -> 4246 (production 3095 -> 3102:
+    // value 2068 -> 2073, type 1027 -> 1029; test 1135 -> 1141).
     expect(report.scorecard.files).toEqual({
-      total: 1364,
-      production: 912,
-      tests: 451,
+      total: 1369,
+      production: 915,
+      tests: 453,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4233,
-      production: { total: 3095, value: 2068, type: 1027 },
-      test: 1135,
+      total: 4246,
+      production: { total: 3102, value: 2073, type: 1029 },
+      test: 1141,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

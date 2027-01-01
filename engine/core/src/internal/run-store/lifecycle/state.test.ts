@@ -10,6 +10,7 @@ import {
   readStorageLifecycleState,
   releaseStorageLifecycleLock,
   STORAGE_LIFECYCLE_LOCK_MAX_AGE_MS,
+  type StorageLifecycleCleanerSummary,
   storageLifecycleLockPath,
   storageLifecycleStatePath,
   writeStorageLifecycleLock,
@@ -97,6 +98,50 @@ describe("storage lifecycle machine-local state and lock", () => {
       );
       await expect(readStorageLifecycleState(projectRoot)).resolves.toBeUndefined();
     }
+  });
+
+  it("deterministically clamps more than 100 cleaner summaries on write so read-back stays valid", async ({
+    task,
+  }) => {
+    const projectRoot = join(TEST_ROOT, task.id);
+    await rm(projectRoot, { recursive: true, force: true });
+    const cleaners: Record<string, StorageLifecycleCleanerSummary> = Object.fromEntries(
+      Array.from({ length: 150 }, (_, index): [string, StorageLifecycleCleanerSummary] => {
+        const ref = `pkg#cleaner-${String(149 - index).padStart(3, "0")}`;
+        return [
+          ref,
+          {
+            outcome: "ok",
+            actions: index,
+            skipped: 0,
+            failures: 0,
+            warnings: 0,
+            lastRunAt: "2026-01-10T00:00:00.000Z",
+            lastEntry: "runs",
+          },
+        ];
+      }),
+    );
+    const state = {
+      schemaVersion: 1,
+      lastRunAt: "2026-01-10T00:00:00.000Z",
+      lastEntry: "runs",
+      lastOutcome: "applied",
+      failures: 0,
+      cleaners,
+    } as const;
+
+    await writeStorageLifecycleState(projectRoot, state);
+
+    const read = await readStorageLifecycleState(projectRoot);
+    expect(read).toBeDefined();
+    expect(Object.keys(read?.cleaners ?? {})).toHaveLength(100);
+    expect(Object.keys(read?.cleaners ?? {})).toEqual(
+      Array.from({ length: 100 }, (_, index) => `pkg#cleaner-${String(index).padStart(3, "0")}`),
+    );
+    expect(read?.cleaners?.["pkg#cleaner-000"]).toEqual(cleaners["pkg#cleaner-000"]);
+    expect(read?.cleaners?.["pkg#cleaner-099"]).toEqual(cleaners["pkg#cleaner-099"]);
+    expect(read?.cleaners).not.toHaveProperty("pkg#cleaner-100");
   });
 
   it("acquires the lifecycle lock exclusively, reads it, and releases it", async ({ task }) => {

@@ -1,4 +1,4 @@
-import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,8 @@ import { branchStatePath, branchStatesDirPath, runStatePath } from "../artifacts
 import { collectStorageLifecycleRunInventory } from "./inventory.js";
 
 const TEST_ROOT = tmpDir("trailstep-storage-inventory-tests-");
+const POSIX = process.platform !== "win32";
+const CAN_CHMOD = POSIX && process.getuid?.() !== 0;
 
 async function writeRunEvents(
   runsRoot: string,
@@ -238,6 +240,150 @@ describe("storage lifecycle run inventory", () => {
     });
     expect(noBranches.complete).toBe(true);
     expect(noBranches.entries[0]?.branchStatePaths).toEqual([]);
+  });
+
+  it("reports a non-ENOENT runs root read error as incomplete instead of throwing", async ({
+    task,
+  }) => {
+    const root = join(TEST_ROOT, task.id);
+    await rm(root, { recursive: true, force: true });
+    const runsRoot = join(root, ".trailstep", "runs");
+    await mkdir(join(root, ".trailstep"), { recursive: true });
+    await writeFile(runsRoot, "not a directory\n", "utf8");
+
+    const inventory = await collectStorageLifecycleRunInventory({
+      runsRoot,
+      trailstepRoot: join(root, ".trailstep"),
+    });
+
+    expect(inventory.complete).toBe(false);
+    expect(inventory.entries).toEqual([]);
+    expect(inventory.warnings).toEqual(
+      expect.arrayContaining([expect.stringContaining(`Runs root ${runsRoot} could not be read`)]),
+    );
+  });
+
+  it.skipIf(!CAN_CHMOD)(
+    "reports non-ENOENT branches inspection and read errors as incomplete",
+    async ({ task }) => {
+      const root = join(TEST_ROOT, task.id);
+      await rm(root, { recursive: true, force: true });
+      const runsRoot = join(root, ".trailstep", "runs");
+      await writeRunEvents(runsRoot, "denied-branches", [startedEvent("denied-branches")]);
+      const branchesDir = join(runsRoot, "denied-branches", "branches");
+      await mkdir(branchesDir, { recursive: true });
+      await writeFile(join(branchesDir, "hidden.state.json"), "{}\n", "utf8");
+      await writeRunEvents(runsRoot, "denied-run", [startedEvent("denied-run")]);
+      const deniedRunDir = join(runsRoot, "denied-run");
+      await chmod(branchesDir, 0o000);
+      await chmod(deniedRunDir, 0o000);
+      try {
+        const inventory = await collectStorageLifecycleRunInventory({
+          runsRoot,
+          trailstepRoot: join(root, ".trailstep"),
+        });
+
+        expect(inventory.complete).toBe(false);
+        expect(inventory.warnings).toEqual(
+          expect.arrayContaining([
+            expect.stringContaining("Branches directory for run denied-branches could not be read"),
+            expect.stringContaining("Branches path for run denied-run could not be inspected"),
+          ]),
+        );
+        const byRunId = new Map(inventory.entries.map((entry) => [entry.runId, entry]));
+        expect(byRunId.get("denied-branches")?.branchStatePaths).toEqual([]);
+        expect(byRunId.get("denied-run")?.branchStatePaths).toEqual([]);
+      } finally {
+        await chmod(branchesDir, 0o755);
+        await chmod(deniedRunDir, 0o755);
+      }
+    },
+  );
+
+  it("marks unidentifiable archive entries incomplete with warnings instead of dropping them", async ({
+    task,
+  }) => {
+    const root = join(TEST_ROOT, task.id);
+    await rm(root, { recursive: true, force: true });
+    const runsRoot = join(root, ".trailstep", "runs");
+    const archiveDir = join(runsRoot, ".archive");
+    await mkdir(archiveDir, { recursive: true });
+    await writeFile(join(archiveDir, "archived-ok.manifest.json"), archiveManifest("archived-ok"));
+    await writeFile(join(archiveDir, ".manifest.json"), archiveManifest("nameless"));
+
+    const inventory = await collectStorageLifecycleRunInventory({
+      runsRoot,
+      trailstepRoot: join(root, ".trailstep"),
+    });
+
+    expect(inventory.complete).toBe(false);
+    expect(inventory.entries.map((entry) => [entry.runId, entry.archived])).toEqual([
+      ["archived-ok", true],
+    ]);
+    expect(inventory.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Could not read archived manifest .manifest.json"),
+        expect.stringContaining("Archived manifest .manifest.json does not identify a run"),
+      ]),
+    );
+  });
+
+  it("marks an unidentifiable archive container problem incomplete", async ({ task }) => {
+    const root = join(TEST_ROOT, task.id);
+    await rm(root, { recursive: true, force: true });
+    const runsRoot = join(root, ".trailstep", "runs");
+    await mkdir(runsRoot, { recursive: true });
+    await writeFile(join(runsRoot, ".archive"), "not a directory\n", "utf8");
+
+    const inventory = await collectStorageLifecycleRunInventory({
+      runsRoot,
+      trailstepRoot: join(root, ".trailstep"),
+    });
+
+    expect(inventory.complete).toBe(false);
+    expect(inventory.entries).toEqual([]);
+    expect(inventory.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("archive directory is unsafe"),
+        expect.stringContaining("does not identify a run"),
+      ]),
+    );
+  });
+
+  it("keys a manifest with a missing runId field by its derived file-name runId", async ({
+    task,
+  }) => {
+    const root = join(TEST_ROOT, task.id);
+    await rm(root, { recursive: true, force: true });
+    const runsRoot = join(root, ".trailstep", "runs");
+    const archiveDir = join(runsRoot, ".archive");
+    await mkdir(archiveDir, { recursive: true });
+    await writeFile(
+      join(archiveDir, "missing-run-id.manifest.json"),
+      `${JSON.stringify({ schemaVersion: 2, payloadFormat: "tar.gz" })}\n`,
+      "utf8",
+    );
+
+    const inventory = await collectStorageLifecycleRunInventory({
+      runsRoot,
+      trailstepRoot: join(root, ".trailstep"),
+    });
+
+    expect(inventory.complete).toBe(true);
+    expect(inventory.entries).toEqual([
+      expect.objectContaining({
+        runId: "missing-run-id",
+        archived: true,
+        eligibility: expect.objectContaining({
+          eligible: false,
+          source: "archive",
+          code: "archive-invalid",
+        }),
+      }),
+    ]);
+    expect(inventory.warnings).toEqual([
+      expect.stringContaining("Could not read archived manifest missing-run-id.manifest.json"),
+    ]);
   });
 
   it("skips non-directory and reserved runs-root entries without failing completeness", async ({

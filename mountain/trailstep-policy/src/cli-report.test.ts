@@ -862,19 +862,26 @@ describe("real registry", () => {
     // 346 -> 350 (production 236 -> 239, tests 110 -> 111) and edges 1042 ->
     // 1052 (production 770 -> 777: value 567 -> 572, type 203 -> 205; test
     // 272 -> 275); mcp files 23 -> 24 (tests 13 -> 14) and edges 47 -> 50
-    // (test 20 -> 23). Aggregate files 1364 -> 1369 (production 912 -> 915,
-    // tests 451 -> 453) and edges 4233 -> 4246 (production 3095 -> 3102:
-    // value 2068 -> 2073, type 1027 -> 1029; test 1135 -> 1141).
+    // (test 20 -> 23).
+    // Slice 1B (storage cleaner contracts, runName payload, cleaner envelope)
+    // grows core files 455 -> 463 (production 310 -> 315, tests 145 -> 148)
+    // and core edges 1863 -> 1913 (production 1411 -> 1442: value 845 -> 861,
+    // type 566 -> 581; test 452 -> 471) and adds five authoring test edges
+    // (authoring test 10 -> 15, total 13 -> 18).
+    // Combined with the fleet-view CLI/MCP additions, aggregate files 1364 ->
+    // 1377 (production 912 -> 920, tests 451 -> 456) and aggregate edges 4233
+    // -> 4301 (production 3095 -> 3133: value 2068 -> 2089, type 1027 -> 1044;
+    // test 1135 -> 1165).
     expect(report.scorecard.files).toEqual({
-      total: 1369,
-      production: 915,
-      tests: 453,
+      total: 1377,
+      production: 920,
+      tests: 456,
       components: 1,
     });
     expect(report.scorecard.edges).toEqual({
-      total: 4246,
-      production: { total: 3102, value: 2073, type: 1029 },
-      test: 1141,
+      total: 4301,
+      production: { total: 3133, value: 2089, type: 1044 },
+      test: 1165,
       component: { total: 3, value: 2, type: 1 },
     });
     expect(report.scorecard.recordedImports).toEqual({ total: 11, asset: 10, component: 1 });

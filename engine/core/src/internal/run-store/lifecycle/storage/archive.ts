@@ -250,6 +250,11 @@ export async function readArchiveManifests(runsRoot: string): Promise<ArchiveMan
   for (const entry of manifestEntries) {
     const runId = archiveManifestRunIdFromEntry(entry.name);
     if (runId === undefined) {
+      problems.push({
+        entry: entry.name,
+        code: "invalid-run-id",
+        message: "archive manifest file name does not identify a run.",
+      });
       continue;
     }
     let text: string;

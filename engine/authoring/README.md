@@ -158,6 +158,12 @@ const digest = await readRunEvidenceDigest({
 });
 ```
 
+## Storage cleaner contract types
+
+Workflow packages can declare storage-lifecycle cleaners without depending on `@trailstep/core`: `@trailstep/authoring` re-exports the cleaner contract types as a type-only facade (`StorageCleaner`, `StorageCleanerMode`, `StorageCleanerEligibilityCode`, `StorageCleanerRunEligibility`, `StorageCleanerRunEntry`, `StorageCleanerRunInventory`, `StorageCleanerBaseRequest`, `StorageCleanerRequest`, `StorageCleanerAction`, `StorageCleanerSkip`, `StorageCleanerFailure`, and `StorageCleanerReport`). Runtime parsing (`parseStorageCleanerRef`, `parseStorageCleanerReport`, `STORAGE_CLEANER_PROTOCOL_VERSION`) stays in `@trailstep/core` and is not part of the authoring facade.
+
+A cleaner package declares its named targets in `package.json` under `trailstep.cleaners` using the same `<name>: "./relative#export"` grammar as `trailstep.workflows` (for example `"worktrees": "./dist/index.js#worktreesCleaner"`), and project configuration references `@scope/package#worktrees`. Cleaner exports receive one `StorageCleanerRequest` (`schemaVersion`, `mode: "plan" | "apply"`, `projectRoot`, `trailstepRoot`, `runsRoot`, `now`, the shared run inventory and `options`) and return one `StorageCleanerReport` bounded by the shared caps (500 actions/skips, 100 failures/warnings, 1000-character text fields). `plan` mode must not mutate project or run state; that is a contract obligation on the cleaner (there is no OS sandbox around the child process). `eligible` in the inventory is the sole authority and is true only when core proved eligibility; a cleaner must never infer eligibility from a run summary status.
+
 ## Packaging prompt fragments
 
 If a published workflow imports markdown prompt fragments, prefer bundling them into the workflow entrypoint so the installed package has no runtime file-path assumptions. With `tsup`, use raw imports plus the text loader:
